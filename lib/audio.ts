@@ -110,6 +110,11 @@ export class AudioEngine {
     this.doubleCue.volume = this.cueVolume;
   }
 
+  manualLoop() {
+    const c = this.repeatConfig;
+    return c?.action === "Repeat" && !this.repeatSuppressed && c.repeatMode?.toUpperCase() !== "FULL_ENDING" ? c : null;
+  }
+
   getMainPositionMs(): number {
     return Math.max(0, Math.round(this.main.currentTime * 1000));
   }
@@ -770,6 +775,7 @@ export class AudioEngine {
     // Predecode while a direct user gesture is active so iOS Safari can later
     // fire scheduled AudioBufferSourceNodes without another play() permission.
     await Promise.all([
+      ...["single","double","pair1","pair2"].map(name => this.loadCueBuffer("step-"+name+".wav")),
       this.loadCueBuffer("singlebeat.wav"),
       this.loadCueBuffer("doublebeat.wav"),
       this.loadCueBuffer("Ending Beat.wav"),

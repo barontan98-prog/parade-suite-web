@@ -9,7 +9,8 @@ import {
   uploadAudioFile,
 } from "@/lib/data";
 import { TrackIcon } from "@/lib/TrackIcon";
-import { cueGrid, nextCount, preRoll } from "@/lib/cueTiming";
+import { leftSteps } from "@/lib/leftSteps";
+import { cueGrid, preRoll } from "@/lib/cueTiming";
 import { AudioEngine } from "@/lib/audio";
 import {
   beatContextForPosition,
@@ -1220,104 +1221,45 @@ export default function Home() {
       return;
     }
 
-    const filename =
-      kind === "single"
-        ? "singlebeat.wav"
-        : "doublebeat.wav";
-
-    const repeats = kind === "doubleDouble" ? 2 : 1;
-
-    // Exact Windows v0.104 behavior when no march is playing:
-    // play one cue immediately.
-    if (!engine.isMainPlaying()) {
-      await engine.playCueFile(filename, 950, getSelectedTrackCueDuckLevel(selectedTrack));
-      setSyncStatus("Cue played immediately");
-      setButtonActive(buttonName, false);
-      return;
-    }
-
-    const fastDouble = kind !== "single" && selectedTrack?.category.trim().toLowerCase() === "fast march"
-      && !isNcdccTrack(selectedTrack);
-    const raw = selectedTrack?.timing_map ?? [];
-    const beatMap = fastDouble ? cueGrid(raw) : raw;
-    const position = engine.getMainPositionMs();
-
-    // Exact Windows fallback when there is no timing map:
-    // play one cue immediately.
-    if (!beatMap.length) {
-      await engine.playCueFile(filename, 950, getSelectedTrackCueDuckLevel(selectedTrack));
-      setSyncStatus("Beat Sync: no timing map — cue played immediately");
-      setButtonActive(buttonName, false);
-      return;
-    }
-
-    let target = fastDouble ? nextCount(beatMap, position)
-                            : nextPhraseBoundaryMs(beatMap, position, 250);
-    if (target === null) {
-      target = nextQuantizedBeatMs(beatMap, position, 120);
-    }
-
-    if (target === null) {
-      await engine.playCueFile(filename, 950, getSelectedTrackCueDuckLevel(selectedTrack));
-      setButtonActive(buttonName, false);
-      return;
-    }
-
-    if (fastDouble && engine.getMainDurationMs() && target >= engine.getMainDurationMs()) {
-      target = position;
-    }
-    const targetRow = beatContextForPosition(beatMap, target);
-    const targetFullInterval = Math.max(1, targetRow?.full_ms ?? 500);
-    const manualLeadMs = (fastDouble ? 5 : 45) + (isNcdccTrack(selectedTrack) ? targetFullInterval : 0);
-    const delay = Math.max(0, target - position - manualLeadMs);
-
-    // IMPORTANT iOS fix:
-    // schedule the AudioBufferSourceNode NOW on the WebAudio clock.
-    // Do not wait until the cue time and then call play().
-    const firstScheduled = await engine.scheduleCueFile(
-      filename,
-      delay,
-      950,
-      getSelectedTrackCueDuckLevel(selectedTrack)
-    );
-
-    if (!firstScheduled) {
-      // Fallback only if WebAudio scheduling itself is unavailable.
-      schedule(
-        delay,
-        () => void engine.playCueFile(filename, 950, getSelectedTrackCueDuckLevel(selectedTrack))
-      );
-    }
-
-    if (repeats > 1) {
-      const fullInterval = targetFullInterval;
-      const secondDelay = delay + (2 * fullInterval);
-
-      const secondScheduled = await engine.scheduleCueFile(
-        filename,
-        secondDelay,
-        950,
-        getSelectedTrackCueDuckLevel(selectedTrack)
-      );
-
-      if (!secondScheduled) {
-        schedule(
-          secondDelay,
-          () => void engine.playCueFile(filename, 950, getSelectedTrackCueDuckLevel(selectedTrack))
-        );
+    const files = kind === "doubleDouble" ? ["step-pair1.wav", "step-pair2.wav"] : ["step-"+kind+".wav"];
+    const level = getSelectedTrackCueDuckLevel(selectedTrack);
+    const playing = engine.isMainPlaying();
+    const beatMap = selectedTrack?.timing_map ?? [];
+    const position = playing ? engine.getMainPositionMs() : 0;
+    let targets = [position+5,position+956];
+    const fast = playing && ["fast march","quick march"].includes(selectedTrack?.category.trim().toLowerCase() ?? "");
+    if (fast && selectedTrack) {
+      const grid = leftSteps(selectedTrack.title, selectedTrack.source_name ?? "", position,
+                             engine.getMainDurationMs(), files.length, engine.manualLoop());
+      if (!grid?.length) {
+        setSyncStatus(grid ? "No complete LEFT cue left before the end" : "Check recording • LEFT timing unavailable");
+        setButtonActive(buttonName,false);
+        return;
+      }
+      targets = grid;
+    } else if (playing && beatMap.length) {
+      const boundary = nextPhraseBoundaryMs(beatMap,position,250) ?? nextQuantizedBeatMs(beatMap,position,120);
+      if (boundary !== null) {
+        const step = Math.max(1,beatContextForPosition(beatMap,boundary)?.full_ms ?? 500);
+        const first = Math.max(position+5,boundary-40-(isNcdccTrack(selectedTrack) ? step : 0));
+        targets = [first, first+2*step];
       }
     }
-
-    setSyncStatus(
-      `Beat Sync: ${kind === "doubleDouble" ? "2x Double" : kind === "double" ? "Double" : "Single"} queued at ${(target / 1000).toFixed(2)}s`
-    );
-
-    const rowForLight = beatContextForPosition(beatMap, target);
-    const fullIntervalForLight = rowForLight?.full_ms ?? 500;
-    const lastCueDelay =
-      kind === "doubleDouble"
-        ? delay + (2 * fullIntervalForLight)
-        : delay;
+    const target = targets[0];
+    const lastCueDelay = targets[files.length-1]-position-5;
+    // The two parts retain the original intra-pair spacing and 5 ms of pre-roll.
+    await Promise.all(files.map(async (file,i)=>{
+      const delay = Math.max(0,targets[i]-position-5);
+      const due = performance.now()+delay;
+      if (!(await engine.scheduleCueFile(file,delay,950,level)) && requestGeneration === endingGeneration.current) {
+        schedule(Math.max(0,due-performance.now()),()=>void engine.playCueFile(file,950,level));
+      }
+    }));
+    if (requestGeneration !== endingGeneration.current) {
+      setButtonActive(buttonName,false);
+      return;
+    }
+    setSyncStatus(playing ? `${fast ? "LEFT" : "Beat Sync"} • ${kind === "doubleDouble" ? "2x Double" : kind === "double" ? "Double" : "Single"} in ${((target-position)/1000).toFixed(2)}s` : "Cue played immediately");
 
     window.setTimeout(
       () => setButtonActive(buttonName, false),
@@ -1763,7 +1705,7 @@ export default function Home() {
     return (
       <main className="access-shell">
         <div className="access-card">
-          <h1>Parade Suite <small>v1.1</small></h1>
+          <h1>Parade Suite <small>v1.2</small></h1>
           <p className="hint">Checking access…</p>
         </div>
       </main>
@@ -1774,7 +1716,7 @@ export default function Home() {
     return (
       <main className="access-shell">
         <form className="access-card" onSubmit={submitPasscode}>
-          <h1>Parade Suite <small>v1.1</small></h1>
+          <h1>Parade Suite <small>v1.2</small></h1>
           <p>Enter your 4-digit passcode</p>
 
           <input
@@ -1816,7 +1758,7 @@ export default function Home() {
               <circle cx="14" cy="14" r="14" fill="var(--accent)" />
               <path d="M6 13v3m4-7v11m4-14v16m4-12v9m4-7v4" stroke="var(--bg)" strokeWidth="2" strokeLinecap="round"/>
             </svg>
-            Parade Suite <small>v1.1</small>
+            Parade Suite <small>v1.2</small>
           </strong>
           <button onClick={() => void newParade()}>New</button>
           <button onClick={() => paradeFileInput.current?.click()}>Open</button>
