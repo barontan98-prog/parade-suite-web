@@ -8,6 +8,7 @@ import {
   updateTrackTiming,
   uploadAudioFile,
 } from "@/lib/data";
+import { TrackIcon } from "@/lib/TrackIcon";
 import { AudioEngine } from "@/lib/audio";
 import {
   beatContextForPosition,
@@ -1743,7 +1744,7 @@ export default function Home() {
     return (
       <main className="access-shell">
         <div className="access-card">
-          <h1>PARADE SUITE</h1>
+          <h1>Parade Suite <small>v1.0</small></h1>
           <p className="hint">Checking access…</p>
         </div>
       </main>
@@ -1754,7 +1755,7 @@ export default function Home() {
     return (
       <main className="access-shell">
         <form className="access-card" onSubmit={submitPasscode}>
-          <h1>PARADE SUITE</h1>
+          <h1>Parade Suite <small>v1.0</small></h1>
           <p>Enter your 4-digit passcode</p>
 
           <input
@@ -1791,6 +1792,13 @@ export default function Home() {
     <main className="app-shell windows-parity">
       <header className="windows-menubar">
         <div className="windows-file-actions">
+          <strong className="suite-brand">
+            <svg width="27" height="27" viewBox="0 0 28 28" aria-hidden="true">
+              <circle cx="14" cy="14" r="14" fill="var(--accent)" />
+              <path d="M6 13v3m4-7v11m4-14v16m4-12v9m4-7v4" stroke="var(--bg)" strokeWidth="2" strokeLinecap="round"/>
+            </svg>
+            Parade Suite <small>v1.0</small>
+          </strong>
           <button onClick={() => void newParade()}>New</button>
           <button onClick={() => paradeFileInput.current?.click()}>Open</button>
           <button onClick={saveParadeSequence}>Save</button>
@@ -1846,7 +1854,7 @@ export default function Home() {
       {tab === "editor" ? (
         <section className="windows-editor">
           <div className="windows-title-row">
-            <h1>PARADE EDITOR</h1>
+            <h1>Parade Editor</h1>
             <div className="windows-import-actions">
               <label className={`win-btn ${uploadBusy ? "disabled" : ""}`}>
                 {uploadBusy ? "Uploading…" : "+ Import Music"}
@@ -1921,12 +1929,13 @@ export default function Home() {
                     onClick={() => setSelectedLibraryId(track.id)}
                     onDoubleClick={() => void previewMusic(track)}
                   >
-                    <span className="timing-icon">
-                      {(track.has_lib || track.has_timing_map) ? "✅" : "❌"}
-                    </span>
+                    <TrackIcon track={track} />
                     <span className="windows-library-copy">
                       <strong>{displayMusicName(track)}</strong>
                       <small>{track.category}</small>
+                    </span>
+                    <span className="timing-icon" role="img" aria-label={track.has_lib || track.has_timing_map ? "Timing loaded" : "No timing file"} title={track.has_lib || track.has_timing_map ? "Timing loaded" : "No timing file"}>
+                      {track.has_lib || track.has_timing_map ? "✓" : "×"}
                     </span>
                   </button>
                 ))}
@@ -1973,7 +1982,7 @@ export default function Home() {
                         }}
                       >
                         <span>{index + 1}</span>
-                        <strong>{displayMusicName(track)}</strong>
+                        <strong className="track-label"><TrackIcon track={track} /><span>{displayMusicName(track)}</span></strong>
                         <select
                           className={`windows-action-select action-${item.action.toLowerCase()}`}
                           value={item.action}
@@ -2008,6 +2017,7 @@ export default function Home() {
 
           <fieldset className="windows-preview">
             <legend>Preview</legend>
+            <TrackIcon track={previewTrackId ? tracks.find(t => t.id === previewTrackId) : selectedLibraryTrack()} />
             <button onClick={() => void previewSelectedLibraryTrack()}>
               ▶ Preview
             </button>
@@ -2027,15 +2037,13 @@ export default function Home() {
               readOnly
             />
             <span>
-              {previewTrackId
-                ? displayMusicName(tracks.find((t) => t.id === previewTrackId))
-                : ""}
+              {displayMusicName(previewTrackId ? tracks.find(t => t.id === previewTrackId) : selectedLibraryTrack())}
             </span>
           </fieldset>
         </section>
       ) : (
         <section className="windows-manager">
-          <div className="windows-manager-title">PARADE MANAGER</div>
+          <div className="windows-manager-title">Parade Manager</div>
 
           <div className="windows-manager-body">
             <div className="windows-manager-left">
@@ -2053,7 +2061,7 @@ export default function Home() {
                           onClick={() => setSelectedIndex(index)}
                         >
                           <span>{String(index + 1).padStart(2, "0")}.</span>
-                          <span>{displayMusicName(track)}</span>
+                          <span className="track-label"><TrackIcon track={track} /><span>{displayMusicName(track)}</span></span>
                           <span
                             className={`playlist-action-text action-${item.action.toLowerCase()}`}
                           >
@@ -2125,6 +2133,7 @@ export default function Home() {
 
               <fieldset className="windows-now-playing">
                 <legend>Now Playing</legend>
+                <TrackIcon track={selectedTrack} />
                 <div className="counter">
                   {selectedIndex !== null
                     ? `${selectedIndex + 1} / ${sequence.length}`
@@ -2195,6 +2204,7 @@ export default function Home() {
             <aside className="windows-interlude-column">
               <fieldset>
                 <legend>Interlude Music</legend>
+                <TrackIcon track={isInterludeTrack(selectedTrack) ? selectedTrack : null} />
                 <div className="interlude-playing-text">
                   {isInterludeTrack(selectedTrack)
                     ? displayMusicName(selectedTrack)
