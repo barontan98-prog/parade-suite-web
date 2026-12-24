@@ -1,3 +1,4 @@
+import { fitEnding } from "./cueTiming";
 import type { TrackAction } from "./types";
 
 export type RepeatBeatRow = {
@@ -43,6 +44,17 @@ export class AudioEngine {
   // gesture (Play button) and then reused for scheduled cue/ending sounds.
   private cueContext: AudioContext | null = null;
   private cueBuffers = new Map<string, AudioBuffer>();
+  private manualGeneration = 0;
+  private manualSources = new Set<AudioBufferSourceNode>();
+
+  private cancelManualCues() {
+    this.manualGeneration++;
+    for (const source of this.manualSources) {
+      try { source.stop(); } catch {}
+    }
+    this.manualSources.clear();
+  }
+
   private endingSources = new Set<AudioBufferSourceNode>();
 
   // Exact Windows v0.104 values.
@@ -109,6 +121,7 @@ export class AudioEngine {
   }
 
   seekMain(positionMs: number) {
+    this.cancelManualCues();
     if (!Number.isFinite(this.main.duration) || this.main.duration <= 0) return;
     const seconds = Math.max(
       0,
@@ -154,6 +167,7 @@ export class AudioEngine {
   }
 
   stopMain() {
+    this.cancelManualCues();
     this.duckGeneration += 1;
     cancelAnimationFrame(this.monitorFrame);
     this.monitorFrame = 0;
@@ -171,6 +185,7 @@ export class AudioEngine {
   }
 
   hardStopMain() {
+    this.cancelManualCues();
     this.duckGeneration += 1;
     cancelAnimationFrame(this.monitorFrame);
     this.monitorFrame = 0;
@@ -882,6 +897,8 @@ export class AudioEngine {
     duckDurationMs = 950,
     duckLevel = this.duckedMusicLevel
   ): Promise<boolean> {
+    const generation = this.manualGeneration;
+    const due = performance.now() + delayMs;
     await this.unlockCueAudio();
     const buffer = await this.loadCueBuffer(filename);
     const context = this.cueContext;
@@ -896,6 +913,8 @@ export class AudioEngine {
       }
     }
 
+    if (generation !== this.manualGeneration) return true; // cancelled; no fallback
+    delayMs = Math.max(0, due - performance.now());
     const source = context.createBufferSource();
     const gain = context.createGain();
 
@@ -912,6 +931,8 @@ export class AudioEngine {
 
     try {
       source.start(startAt);
+      this.manualSources.add(source);
+      source.addEventListener("ended", () => this.manualSources.delete(source), { once: true });
     } catch {
       return false;
     }
@@ -922,6 +943,7 @@ export class AudioEngine {
       // Manual bass-drum cues duck to a percentage of the CURRENT music
       // level, so the effect is always audible even when the music slider
       // is below 100%.
+      if (generation !== this.manualGeneration) return;
       this.duckMusicForCue(duckDurationMs, duckLevel, true);
     }, Math.max(0, delayMs - 10));
 
@@ -1227,6 +1249,36 @@ export class AudioEngine {
     this.ending.pause();
     this.ending.removeAttribute("src");
     this.ending.load();
+  }
+
+  prepareFittedEnding(beat: number) {
+    const original = this.cueBuffers.get("Ending Beat.wav");
+    if (!original || this.cueContext?.state !== "running") return null;
+    return fitEnding(this.cueContext, original, beat);
+  }
+
+  playFittedEnding(buffer: AudioBuffer, startMs: number, level: number): Promise<void> {
+    const ctx = this.cueContext!;
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(ctx.destination);
+    const delay = Math.max(5, startMs - this.getMainPositionMs());
+    this.endingSources.add(source);
+    return new Promise<void>(resolve => {
+      const duck = window.setTimeout(() => {
+        if (this.endingSources.has(source)) {
+          this.duckMusicForCue(buffer.duration*1000 + 250, level, true);
+        }
+      }, Math.max(0, delay-10));
+      const done = () => {
+        window.clearTimeout(duck);
+        this.endingSources.delete(source);
+        resolve();
+      };
+      source.addEventListener("ended", done, { once:true });
+      try { source.start(ctx.currentTime + delay/1000); }
+      catch { done(); }
+    });
   }
 
   async playEndingCue(isKnights: boolean, duckLevel?: number): Promise<void> {

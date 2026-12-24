@@ -9,6 +9,7 @@ import {
   uploadAudioFile,
 } from "@/lib/data";
 import { TrackIcon } from "@/lib/TrackIcon";
+import { cueGrid, nextCount, preRoll } from "@/lib/cueTiming";
 import { AudioEngine } from "@/lib/audio";
 import {
   beatContextForPosition,
@@ -411,7 +412,7 @@ export default function Home() {
 
   async function logout() {
     await fetch("/api/auth/logout", { method: "POST" });
-    clearScheduledTimers();
+    cancelEnding();
     audio.current?.hardStopMain();
     audio.current?.stopInterludeImmediately(interludeDefault / 100);
     audio.current?.stopPreview();
@@ -1093,6 +1094,7 @@ export default function Home() {
 
     clearScheduledTimers();
     endingGeneration.current += 1;
+    audio.current?.cancelEndingCue();
     setEndingQueued(false);
     setEndingAction(null);
     audio.current?.setRepeatSuppressed(false);
@@ -1211,8 +1213,12 @@ export default function Home() {
           : "doubleDoubleCue";
     setButtonActive(buttonName, true);
 
-    // This tap unlocks and prepares the exact uploaded cue files.
+    const requestGeneration = endingGeneration.current;
     await engine.prepareCueAudio();
+    if (requestGeneration !== endingGeneration.current) {
+      setButtonActive(buttonName, false);
+      return;
+    }
 
     const filename =
       kind === "single"
@@ -1230,7 +1236,10 @@ export default function Home() {
       return;
     }
 
-    const beatMap = selectedTrack?.timing_map ?? [];
+    const fastDouble = kind !== "single" && selectedTrack?.category.trim().toLowerCase() === "fast march"
+      && !isNcdccTrack(selectedTrack);
+    const raw = selectedTrack?.timing_map ?? [];
+    const beatMap = fastDouble ? cueGrid(raw) : raw;
     const position = engine.getMainPositionMs();
 
     // Exact Windows fallback when there is no timing map:
@@ -1242,10 +1251,8 @@ export default function Home() {
       return;
     }
 
-    // Exact Windows timing rule:
-    // phrase boundary +250 ms lead, full-beat fallback +120 ms,
-    // cue starts 45 ms before target.
-    let target = nextPhraseBoundaryMs(beatMap, position, 250);
+    let target = fastDouble ? nextCount(beatMap, position)
+                            : nextPhraseBoundaryMs(beatMap, position, 250);
     if (target === null) {
       target = nextQuantizedBeatMs(beatMap, position, 120);
     }
@@ -1256,9 +1263,12 @@ export default function Home() {
       return;
     }
 
+    if (fastDouble && engine.getMainDurationMs() && target >= engine.getMainDurationMs()) {
+      target = position;
+    }
     const targetRow = beatContextForPosition(beatMap, target);
     const targetFullInterval = Math.max(1, targetRow?.full_ms ?? 500);
-    const manualLeadMs = 45 + (isNcdccTrack(selectedTrack) ? targetFullInterval : 0);
+    const manualLeadMs = (fastDouble ? 5 : 45) + (isNcdccTrack(selectedTrack) ? targetFullInterval : 0);
     const delay = Math.max(0, target - position - manualLeadMs);
 
     // IMPORTANT iOS fix:
@@ -1334,7 +1344,9 @@ export default function Home() {
       return;
     }
 
+    const initialGeneration = endingGeneration.current;
     if (engine) await engine.prepareCueAudio();
+    if (initialGeneration !== endingGeneration.current) return;
 
     if (
       !engine ||
@@ -1345,8 +1357,6 @@ export default function Home() {
       setEndingAction(null);
       return;
     }
-
-    const position = engine.getMainPositionMs();
 
     // Slow March / Inspection Tunes use the final Windows ending pattern.
     // IMPORTANT: reload the latest LIB timing map when the operator presses
@@ -1378,7 +1388,11 @@ export default function Home() {
       return;
     }
 
-    // Exact Windows request_musical_ending values.
+    if (initialGeneration !== endingGeneration.current) return;
+    const position = engine.getMainPositionMs();
+    const fastEnding = category === "fast march" && !isNcdccTrack(selectedTrack)
+      && !normalizeTrackName(selectedTrack.title).includes("knights of st john");
+    if (fastEnding) beatMap = cueGrid(beatMap);
     let target = nextPhraseBoundaryMs(beatMap, position, 500);
     if (target === null) {
       target = nextQuantizedBeatMs(beatMap, position, 250);
@@ -1479,12 +1493,14 @@ export default function Home() {
 
     const endingRow = beatContextForPosition(beatMap, target);
     const endingFullInterval = Math.max(1, endingRow?.full_ms ?? 500);
-    const endingLeadMs = 110 + (isNcdccTrack(selectedTrack) ? endingFullInterval : 0);
+    const fitted = fastEnding ? engine.prepareFittedEnding(endingFullInterval) : null;
+    const endingLeadMs = (fitted ? preRoll : 110) + (isNcdccTrack(selectedTrack) ? endingFullInterval : 0);
     const cueStart = Math.max(position, target - endingLeadMs);
     const delay = Math.max(0, cueStart - position);
 
     const requestIndex = selectedIndex;
     const generation = ++endingGeneration.current;
+    engine.cancelEndingCue();
 
     clearScheduledTimers();
     setEndingQueued(true);
@@ -1506,13 +1522,13 @@ export default function Home() {
       `Ending sync: sequence starts at ${(cueStart / 1000).toFixed(2)}s • target phrase ${(target / 1000).toFixed(2)}s`
     );
 
-    schedule(delay, () => {
-      void (async () => {
+    const finishAfterAudio = async () => {
         if (generation !== endingGeneration.current) return;
-
-        // Exact Windows authoritative trigger: wait for the actual ending WAV
-        // to reach EndOfMedia, then hard-stop/unload the march.
-        await engine.playEndingCue(isKnights, endingDuckLevel);
+        if (fitted) {
+          await engine.playFittedEnding(fitted, cueStart, endingDuckLevel);
+        } else {
+          await engine.playEndingCue(isKnights, endingDuckLevel);
+        }
 
         if (generation !== endingGeneration.current) return;
 
@@ -1542,8 +1558,9 @@ export default function Home() {
             setStatus("SONG ENDED • end of playlist");
           }
         }
-      })();
-    });
+    };
+    if (fitted) void finishAfterAudio();
+    else schedule(delay, () => void finishAfterAudio());
 
     // Same Windows fallback watchdog: 12 s after cue delay.
     schedule(delay + 12000, () => {
@@ -1577,6 +1594,7 @@ export default function Home() {
       return;
     }
 
+    cancelEnding();
     audio.current?.stopMain();
     setStatus("STOPPED");
   }
@@ -1614,6 +1632,7 @@ export default function Home() {
 
     clearScheduledTimers();
     endingGeneration.current += 1;
+    audio.current?.cancelEndingCue();
     setEndingQueued(false);
     audio.current?.setRepeatSuppressed(true);
 
@@ -1744,7 +1763,7 @@ export default function Home() {
     return (
       <main className="access-shell">
         <div className="access-card">
-          <h1>Parade Suite <small>v1.0</small></h1>
+          <h1>Parade Suite <small>v1.1</small></h1>
           <p className="hint">Checking access…</p>
         </div>
       </main>
@@ -1755,7 +1774,7 @@ export default function Home() {
     return (
       <main className="access-shell">
         <form className="access-card" onSubmit={submitPasscode}>
-          <h1>Parade Suite <small>v1.0</small></h1>
+          <h1>Parade Suite <small>v1.1</small></h1>
           <p>Enter your 4-digit passcode</p>
 
           <input
@@ -1797,7 +1816,7 @@ export default function Home() {
               <circle cx="14" cy="14" r="14" fill="var(--accent)" />
               <path d="M6 13v3m4-7v11m4-14v16m4-12v9m4-7v4" stroke="var(--bg)" strokeWidth="2" strokeLinecap="round"/>
             </svg>
-            Parade Suite <small>v1.0</small>
+            Parade Suite <small>v1.1</small>
           </strong>
           <button onClick={() => void newParade()}>New</button>
           <button onClick={() => paradeFileInput.current?.click()}>Open</button>
