@@ -8,18 +8,18 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "Parade Suite v1.2",
+  title: "Parade Suite v1.4",
   description: "Parade and Ceremonial Music Management System",
   manifest: "/manifest.webmanifest",
   openGraph: {
-    title: "Parade Suite v1.2",
+    title: "Parade Suite v1.4",
     description: "Parade and Ceremonial Music Management System",
     type: "website",
     siteName: "Parade Suite",
   },
   twitter: {
     card: "summary",
-    title: "Parade Suite v1.2",
+    title: "Parade Suite v1.4",
     description: "Parade and Ceremonial Music Management System",
   },
 };

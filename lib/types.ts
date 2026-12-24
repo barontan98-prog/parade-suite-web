@@ -1,6 +1,7 @@
 export type TrackAction = "Repeat" | "End" | "Interlude";
 
 export type BeatRow = {
+  march?: import("./MarchTiming").Calibration;
   start_ms: number;
   half_ms: number;
   full_ms: number;

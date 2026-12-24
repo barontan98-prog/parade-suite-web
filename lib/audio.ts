@@ -85,8 +85,8 @@ export class AudioEngine {
     // Exact Windows cue files, kept on persistent HTMLAudio elements.
     // On iOS Safari, reusing an already-unlocked media element is more reliable
     // than creating a new element only after a delayed scheduled callback.
-    this.singleCue.src = "/cues/singlebeat.wav";
-    this.doubleCue.src = "/cues/doublebeat.wav";
+    this.singleCue.src = "/cues/Single Beat.wav";
+    this.doubleCue.src = "/cues/Double Beat.wav";
     this.singleCue.volume = this.cueVolume;
     this.doubleCue.volume = this.cueVolume;
 
@@ -775,9 +775,9 @@ export class AudioEngine {
     // Predecode while a direct user gesture is active so iOS Safari can later
     // fire scheduled AudioBufferSourceNodes without another play() permission.
     await Promise.all([
-      ...["single","double","pair1","pair2"].map(name => this.loadCueBuffer("step-"+name+".wav")),
-      this.loadCueBuffer("singlebeat.wav"),
-      this.loadCueBuffer("doublebeat.wav"),
+      this.loadCueBuffer("2x Double Beat.wav"),
+      this.loadCueBuffer("Single Beat.wav"),
+      this.loadCueBuffer("Double Beat.wav"),
       this.loadCueBuffer("Ending Beat.wav"),
       this.loadCueBuffer("knights_ending_beat.wav"),
     ]);
@@ -791,14 +791,19 @@ export class AudioEngine {
     const cached = this.cueBuffers.get(filename);
     if (cached) return cached;
 
-    const aliases: Record<string, string[]> = {
-      "original_single_beat.wav": ["original_single_beat.wav", "singlebeat.wav"],
-      "singlebeat.wav": ["singlebeat.wav", "original_single_beat.wav"],
-      "original_double_beat.wav": ["original_double_beat.wav", "doublebeat.wav"],
-      "doublebeat.wav": ["doublebeat.wav", "original_double_beat.wav"],
-    };
-    const candidates = aliases[filename.toLowerCase()] ?? [filename];
-
+    if(filename.startsWith("2x Double Beat.wav#")){
+      const full=await this.loadCueBuffer("2x Double Beat.wav");
+      if(!full)return null;
+      const first=filename.endsWith("#1");
+      const from=first?0:Math.round(.951*full.sampleRate);
+      const to=first?Math.round(.645*full.sampleRate):full.length;
+      if(to<=from||to>full.length)return null;
+      const pair=this.cueContext.createBuffer(full.numberOfChannels,to-from,full.sampleRate);
+      for(let c=0;c<full.numberOfChannels;c++)pair.getChannelData(c).set(full.getChannelData(c).subarray(from,to));
+      this.cueBuffers.set(filename,pair);
+      return pair;
+    }
+    const candidates=[filename];
     for (const candidate of candidates) {
       try {
         const response = await fetch(`/cues/${candidate}`, { cache: "force-cache" });
@@ -862,9 +867,9 @@ export class AudioEngine {
     volume: number
   ): Promise<boolean> {
     const cue =
-      filename === "singlebeat.wav"
+      filename === "Single Beat.wav"
         ? this.singleCue
-        : filename === "doublebeat.wav"
+        : filename === "Double Beat.wav"
         ? this.doubleCue
         : null;
 
@@ -885,12 +890,15 @@ export class AudioEngine {
     filename: string,
     volume: number
   ): Promise<void> {
-    const cue = new Audio(`/cues/${filename}`);
+    const pair=filename.startsWith("2x Double Beat.wav#");
+    const cue = new Audio(`/cues/${filename.split("#")[0]}`);
     cue.preload = "auto";
     cue.volume = Math.max(0, Math.min(1, volume));
 
     try {
+      if(pair && filename.endsWith("#2"))cue.currentTime=.951;
       await cue.play();
+      if(pair && filename.endsWith("#1"))window.setTimeout(()=>cue.pause(),645);
     } catch {
       // Keep failure contained; caller may be running on a browser that blocks
       // delayed HTMLAudio. Web Audio remains the preferred path.

@@ -364,3 +364,14 @@ input[type=range]:hover { accent-color:var(--accent) }
   .windows-manager-body { grid-template-columns:1fr 240px }
   .windows-manager-top { grid-template-columns:1fr 138px 140px }
 }
+.march-editor{color:var(--text);background:var(--panel);border:1px solid #45606a;border-radius:14px;width:min(490px,95vw);max-height:92dvh;padding:22px;overflow:auto}
+.march-editor::backdrop{background:#000b}
+.march-editor h2{margin:0 0 8px}
+.march-editor audio{width:100%}
+.march-editor p,.march-editor label{color:var(--muted);font-size:13px}
+.march-editor .tap{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-top:12px;flex-wrap:wrap}
+.timing-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:16px 0}
+.timing-fields input{display:block;width:100%;margin-top:4px;font-size:16px}
+.march-editor [role=alert]{color:#ffccad}
+.windows-library-buttons{flex-wrap:wrap;gap:6px}
+.windows-library-buttons button{padding-inline:11px}

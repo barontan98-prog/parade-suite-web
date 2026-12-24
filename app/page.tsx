@@ -8,13 +8,14 @@ import {
   updateTrackTiming,
   uploadAudioFile,
 } from "@/lib/data";
+import { MarchTiming, marchSteps } from "@/lib/MarchTiming";
 import { TrackIcon } from "@/lib/TrackIcon";
 import { leftSteps } from "@/lib/leftSteps";
 import { cueGrid, preRoll } from "@/lib/cueTiming";
 import { AudioEngine } from "@/lib/audio";
 import {
   beatContextForPosition,
-  loadLatestWindowsTimingMap,
+
   loadWindowsTimingMap,
   nextPhraseBoundaryMs,
   nextQuantizedHalfBeatMs,
@@ -166,6 +167,7 @@ export default function Home() {
   const libFileInput = useRef<HTMLInputElement | null>(null);
 
   const [tab, setTab] = useState<"editor" | "manager">("editor");
+  const [calibrating, setCalibrating] = useState<Track|null>(null);
   const [tracks, setTracks] = useState<Track[]>([]);
   const [sequence, setSequence] = useState<SequenceItem[]>([]);
   const [search, setSearch] = useState("");
@@ -327,7 +329,10 @@ export default function Home() {
         // Timing maps, green ticks and LIB-derived categories are refreshed in
         // the background after the visible library is already usable.
         void refreshTracksFromBuiltInLIBs(t).then((refreshed) => {
-          if (!cancelled) setTracks(refreshed);
+          if (!cancelled) setTracks(current=>current.map(track=>{
+            const i=t.indexOf(track);
+            return i<0 ? track : refreshed[i];
+          }));
         });
       })
       .catch((error) => {
@@ -418,6 +423,7 @@ export default function Home() {
     audio.current?.stopInterludeImmediately(interludeDefault / 100);
     audio.current?.stopPreview();
     setAccessUser(null);
+    setCalibrating(null);
     setTracks([]);
     setSequence([]);
     setSelectedIndex(null);
@@ -530,8 +536,10 @@ export default function Home() {
     let nextIndex = 0;
 
     async function refreshOne(track: Track): Promise<Track> {
+      if (track.timing_map?.length || track.has_lib) return track;
       const sourceName = track.source_name || `${track.title}.wav`;
       const windowsMap = await loadWindowsTimingMap(sourceName);
+      if (!windowsMap) return track;
       const builtIn = windowsMap?.parsed;
 
       const libCategory = normalizeLIBCategory(builtIn?.category);
@@ -1124,7 +1132,7 @@ export default function Home() {
           ? runtimeLIB.parsed.beatMap
           : [];
 
-    const runtimeRepeatStart = isKnights
+    const runtimeRepeatStart = isKnights || track.repeat_start_ms != null
       ? repeatStartMsForTrack(track)
       : legacyRepeatStartFromBeatMap(runtimeBeatMap);
 
@@ -1152,7 +1160,7 @@ export default function Home() {
         `Beat Sync: ACTIVE • ${
           isKnights
             ? (track.lib_name || "Knights custom timing")
-            : (runtimeLIB?.libName || "legacy timing map")
+            : (track.timing_map?.[0]?.march ? "Saved march" : runtimeLIB?.libName || "stored timing")
         } • ${runtimeBeatMap.length} timing markers • repeat from ${(runtimeRepeatStart / 1000).toFixed(2)}s`
       );
     } else {
@@ -1221,7 +1229,7 @@ export default function Home() {
       return;
     }
 
-    const files = kind === "doubleDouble" ? ["step-pair1.wav", "step-pair2.wav"] : ["step-"+kind+".wav"];
+    const files = kind === "doubleDouble" ? ["2x Double Beat.wav#1","2x Double Beat.wav#2"] : [kind === "single" ? "Single Beat.wav" : "Double Beat.wav"];
     const level = getSelectedTrackCueDuckLevel(selectedTrack);
     const playing = engine.isMainPlaying();
     const beatMap = selectedTrack?.timing_map ?? [];
@@ -1230,7 +1238,7 @@ export default function Home() {
     const fast = playing && ["fast march","quick march"].includes(selectedTrack?.category.trim().toLowerCase() ?? "");
     if (fast && selectedTrack) {
       const grid = leftSteps(selectedTrack.title, selectedTrack.source_name ?? "", position,
-                             engine.getMainDurationMs(), files.length, engine.manualLoop());
+                             engine.getMainDurationMs(), files.length, engine.manualLoop(), beatMap[0]?.march ? marchSteps(beatMap[0].march) : undefined);
       if (!grid?.length) {
         setSyncStatus(grid ? "No complete LEFT cue left before the end" : "Check recording • LEFT timing unavailable");
         setButtonActive(buttonName,false);
@@ -1300,28 +1308,15 @@ export default function Home() {
       return;
     }
 
-    // Slow March / Inspection Tunes use the final Windows ending pattern.
-    // IMPORTANT: reload the latest LIB timing map when the operator presses
-    // End Song / Next Song instead of relying only on the timing_map snapshot
-    // saved when the track was originally uploaded. This keeps the webapp in
-    // sync with later LIB edits made for the Windows version.
     const category = (selectedTrack.category || "").trim().toLowerCase();
     const usesSlowMarchEndingSpacing =
       category === "slow march" || category === "inspection tunes";
 
     let beatMap = selectedTrack.timing_map ?? [];
-    if (usesSlowMarchEndingSpacing) {
-      try {
-        const latestWindowsMap = await loadLatestWindowsTimingMap(
-          musicFileName(selectedTrack)
-        );
-        const latestBeatMap = latestWindowsMap?.parsed?.beatMap ?? [];
-        if (latestBeatMap.length) beatMap = latestBeatMap;
-      } catch {
-        // Fall back to the stored timing map if the current LIB cannot be loaded.
-      }
+    if (!beatMap.length) {
+      const legacy = await loadWindowsTimingMap(musicFileName(selectedTrack)).catch(()=>null);
+      beatMap = legacy?.parsed.beatMap ?? [];
     }
-
     if (!beatMap.length) {
       setStatus(
         "Beat map required • this track has no matching timing map, so Parade Suite cannot perform a beat-synchronised ending."
@@ -1371,11 +1366,11 @@ export default function Home() {
       // This preserves the Windows LIB offsets without browser timer drift,
       // overlapping source scheduling, or cutting off a Double Beat at the next beat.
       const scheduledEndingCues = [
-        { filename: "doublebeat.wav", offsetMs: 0 },
-        { filename: "doublebeat.wav", offsetMs: fullInterval },
-        { filename: "singlebeat.wav", offsetMs: 2 * fullInterval },
-        { filename: "singlebeat.wav", offsetMs: 3 * fullInterval },
-        { filename: "singlebeat.wav", offsetMs: 4 * fullInterval },
+        { filename: "Double Beat.wav", offsetMs: 0 },
+        { filename: "Double Beat.wav", offsetMs: fullInterval },
+        { filename: "Single Beat.wav", offsetMs: 2 * fullInterval },
+        { filename: "Single Beat.wav", offsetMs: 3 * fullInterval },
+        { filename: "Single Beat.wav", offsetMs: 4 * fullInterval },
       ];
 
       void engine
@@ -1705,7 +1700,7 @@ export default function Home() {
     return (
       <main className="access-shell">
         <div className="access-card">
-          <h1>Parade Suite <small>v1.2</small></h1>
+          <h1>Parade Suite <small>v1.4</small></h1>
           <p className="hint">Checking access…</p>
         </div>
       </main>
@@ -1716,7 +1711,7 @@ export default function Home() {
     return (
       <main className="access-shell">
         <form className="access-card" onSubmit={submitPasscode}>
-          <h1>Parade Suite <small>v1.2</small></h1>
+          <h1>Parade Suite <small>v1.4</small></h1>
           <p>Enter your 4-digit passcode</p>
 
           <input
@@ -1751,6 +1746,13 @@ export default function Home() {
 
   return (
     <main className="app-shell windows-parity">
+      {calibrating && <MarchTiming track={calibrating} close={()=>setCalibrating(null)}
+        save={async (profile,rows,category)=>{
+          const updated=await updateTrackTiming(calibrating.id,{category,has_timing_map:true,timing_map:rows,
+            has_lib:false,lib_name:null,repeat_start_ms:profile.start,repeat_end_ms:profile.end,repeat_mode:null});
+          setTracks(current=>current.map(t=>t.id===updated.id?updated:t));
+          setStatus("Timing saved • "+updated.title);
+        }}/>}
       <header className="windows-menubar">
         <div className="windows-file-actions">
           <strong className="suite-brand">
@@ -1758,7 +1760,7 @@ export default function Home() {
               <circle cx="14" cy="14" r="14" fill="var(--accent)" />
               <path d="M6 13v3m4-7v11m4-14v16m4-12v9m4-7v4" stroke="var(--bg)" strokeWidth="2" strokeLinecap="round"/>
             </svg>
-            Parade Suite <small>v1.2</small>
+            Parade Suite <small>v1.4</small>
           </strong>
           <button onClick={() => void newParade()}>New</button>
           <button onClick={() => paradeFileInput.current?.click()}>Open</button>
@@ -1903,6 +1905,13 @@ export default function Home() {
               </div>
 
               <div className="windows-library-buttons">
+                <button disabled={!selectedLibraryTrack()} onClick={()=>{
+                  if(audio.current?.isMainPlaying() || audio.current?.isInterludePlaying()){
+                    window.alert("Stop playback before setting timing.");return;
+                  }
+                  audio.current?.stopPreview();setPreviewTrackId(null);
+                  setCalibrating(selectedLibraryTrack());
+                }}>Set Timing</button>
                 <button onClick={() => void deleteSelectedLibraryTrack()}>
                   Delete
                 </button>

@@ -4,9 +4,9 @@ import type { RepeatConfig } from "./audio";
 const maps = data as unknown as Record<string, [number, number[]]>;
 
 export function leftSteps(title: string, source: string, position: number, duration: number,
-                          count: number, loop?: RepeatConfig | null) {
+                          count: number, loop?: RepeatConfig | null, custom?: [number,number[]]) {
   const key = (s: string) => s.toLowerCase().replace(/\.(mp3|wav|m4a)$/,"").replace(/[^a-z0-9]/g,"");
-  const map = maps[key(source)] ?? maps[key(title)];
+  const map = custom ?? maps[key(source)] ?? maps[key(title)];
   if (!Array.isArray(map) || !duration || Math.abs(map[0]-duration)>180) return null;
   const end = loop?.repeatEndMs ?? duration;
   const times = map[1].filter(t=>t>=position+35 && t<end).slice(0,count);
