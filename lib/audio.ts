@@ -22,7 +22,11 @@ export class AudioEngine {
   private levels = new Map<HTMLAudioElement, GainNode>();
   private playlist: string[] = [];
   private index = 0;
+  private repeatAll=true;
   private overlap = 5;
+  private hasNext(){
+    return this.playlist.length>1 && (this.repeatAll || this.index+1<this.playlist.length);
+  }
   private transition = 0;
   private switching = false;
   private watch = 0;
@@ -649,7 +653,7 @@ export class AudioEngine {
   }
 
   private primeNext() {
-    if (this.playlist.length < 2) return;
+    if (!this.hasNext()) return;
     const url = this.playlist[(this.index + 1) % this.playlist.length];
     this.other.loop = false;
     if (this.other.src !== url || this.other.error) {
@@ -664,7 +668,7 @@ export class AudioEngine {
   }
 
   async nextInterlude() {
-    if (this.switching || this.playlist.length < 2) return;
+    if (this.switching || !this.hasNext()) return;
     this.switching = true;
     const token = ++this.transition;
     this.failed = false;
@@ -694,7 +698,8 @@ export class AudioEngine {
   }
 
   interludeState() {
-    return { index:this.index, failed:this.failed, playing:this.isInterludePlaying(),
+    const until=this.interlude.duration-this.interlude.currentTime-this.seconds();
+    return { ended:this.interlude.ended&&!this.hasNext()&&!this.switching, countdown:this.failed||!this.hasNext()||!Number.isFinite(until)?-1:Math.max(0,Math.ceil(until)), switching:this.switching,index:this.index, failed:this.failed, playing:this.isInterludePlaying(),
       position:this.interlude.currentTime * 1000, duration:(this.interlude.duration || 0) * 1000 };
   }
 
@@ -719,16 +724,17 @@ export class AudioEngine {
     }
   }
 
-  async playInterlude(url: string, volume: number, urls = [url], overlap = 5, index = 0) {
+  async playInterlude(url: string, volume: number, urls = [url], overlap = 5, index = 0, repeat = true) {
     ++this.interludeResetGeneration;
     this.haltDecks();
     this.index = index;
+    this.repeatAll=repeat;
     this.playlist = urls;
     this.overlap = overlap;
     const ready = this.ensureInterludeAudioGraph();
     this.level(this.other, 0);
     this.level(this.interlude, 1);
-    this.interlude.loop = urls.length === 1;
+    this.interlude.loop = repeat && urls.length === 1;
     if (this.interlude.src !== url || this.interlude.error) this.interlude.src = url;
     this.interlude.currentTime = 0;
     this.setInterludeGain(volume);
@@ -738,6 +744,7 @@ export class AudioEngine {
     await Promise.all([started, ready]);
     if (token !== this.transition || urls.length < 2) return;
     this.watch = window.setInterval(() => {
+      if(!this.hasNext()&&!this.switching){clearInterval(this.watch);return}
       if (!this.failed && !this.switching && (this.interlude.ended ||
           this.interlude.duration - this.interlude.currentTime <= this.seconds()))
         void this.nextInterlude();

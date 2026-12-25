@@ -27,6 +27,7 @@ export type Track = {
 };
 
 export type SequenceItem = {
+  mixId?: string;
   id: string;
   track_id: string;
   action: TrackAction;

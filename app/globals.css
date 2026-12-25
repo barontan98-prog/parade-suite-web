@@ -450,3 +450,45 @@ input[type=range]:hover { accent-color:var(--accent) }
   .mix-queue {height:58px}
   .interlude-playing-text {font-size:14px}
 }
+
+/* v1.5.5 */
+.windows-import-actions {gap:7px}
+.windows-import-actions > :is(.win-btn,button) {font:600 13px/1.3 "Segoe UI",system-ui,sans-serif;letter-spacing:0;padding:6px 12px;min-height:31px;display:inline-flex;align-items:center}
+.windows-manager-title button {margin-left:auto;font-size:13px;letter-spacing:0;padding:6px 12px}
+.blank-interlude {height:100%;background:var(--panel);border-radius:9px}
+.mix-picker,.mix-next {display:flex;align-items:center;gap:7px}
+.mix-picker select,.mix-picker strong,.mix-next span {flex:1}
+.mix-picker button,.mix-picker select {font-size:13px;padding:7px 10px}
+.mix-picker button[aria-pressed=true] {background:var(--accent);color:var(--bg)}
+.mix-row .mix-handle {padding:8px 3px;touch-action:none;cursor:grab;color:var(--muted);background:transparent}
+.mix-row.drop-target {box-shadow:inset 0 2px var(--accent);background:#808a9f25}
+.mix-row strong small {white-space:nowrap;font-variant-numeric:tabular-nums}
+.mix-next {color:var(--muted);width:100%;font-size:12px;justify-content:space-between}
+.mix-next span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mix-next b {font-variant-numeric:tabular-nums;color:var(--text)}
+.mix-queue {position:relative}
+.mix-queue button[aria-current=true] {font-weight:700}
+.windows-interlude-column .record {border:2px solid #ffffff1f;box-shadow:0 3px 10px #0006,0 0 0 3px #ffffff08}
+.windows-interlude-column .record:before {content:"";position:absolute;inset:0;background:conic-gradient(transparent,#ffffff1c,transparent 32%,transparent 50%,#ffffff18,transparent 82%);pointer-events:none}
+@media(min-width:961px) and (max-height:900px){
+  .mix-queue {height:40px}
+  .windows-interlude-column fieldset {gap:3px}
+}
+@media(max-width:960px){
+  .windows-interlude-column:has(.blank-interlude){display:none}
+  .mix-picker {gap:5px;flex-wrap:wrap}
+  .mix-picker button,.mix-picker select {padding:8px 6px;font-size:12px}
+  .mix-grid fieldset {min-height:410px}
+  .mix-picker select {min-width:110px}
+  .mix-row[data-position] .record {display:none}
+  .mix-row[data-position] button {padding:8px 6px}
+  .mix-row[data-position] strong small {display:block}
+}
+@media(max-width:600px){
+  .windows-import-actions > :is(.win-btn,button){font-size:12px;padding:6px 9px;min-height:34px}
+}
+@media(max-width:480px){
+  .mix-row[data-position] {gap:4px}
+  .mix-row[data-position] .mix-handle {padding-inline:1px}
+  .mix-row[data-position] strong {font-size:12px}
+}
