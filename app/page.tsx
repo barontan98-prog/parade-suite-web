@@ -9,11 +9,11 @@ import {
   uploadAudioFile,
 } from "@/lib/data";
 import { profileFor, loopLabel } from "@/lib/playbackSettings";
-import { timingStatus, resolveRecording } from "@/lib/marchMap";
+import { recording, timingStatus, resolveRecording } from "@/lib/marchMap";
 import { MarchTiming, marchSteps } from "@/lib/MarchTiming";
 import { TrackIcon } from "@/lib/TrackIcon";
 import { leftSteps } from "@/lib/leftSteps";
-import { cueGrid, preRoll } from "@/lib/cueTiming";
+import { endingGrid, endingOffsets, preRoll } from "@/lib/cueTiming";
 import { AudioEngine } from "@/lib/audio";
 import {
   beatContextForPosition,
@@ -1228,7 +1228,7 @@ export default function Home() {
     setButtonActive(buttonName, true);
 
     const requestGeneration = endingGeneration.current;
-    await engine.prepareCueAudio();
+    await engine.prepareCueAudio(kind==="single"?"Single Beat.wav":kind==="double"?"Double Beat.wav":"2x Double Beat.wav");
     if (requestGeneration !== endingGeneration.current) {
       setButtonActive(buttonName, false);
       return;
@@ -1240,9 +1240,7 @@ export default function Home() {
     const beatMap = selectedTrack?.timing_map ?? [];
     const position = playing ? engine.getMainPositionMs() : 0;
     let targets = [position+5,position+956];
-    // Keep legacy drum solo cues usable while their LEFT steps await calibration.
-    const fast = playing && selectedTrack && profileFor(selectedTrack)==="Fast March" &&
-      (selectedTrack.category!=="Drum Solo" || !!beatMap[0]?.march);
+    const fast = playing && selectedTrack && profileFor(selectedTrack)==="Fast March";
     if (fast && selectedTrack) {
       const grid = leftSteps(selectedTrack.title, selectedTrack.source_name ?? "", position,
                              engine.getMainDurationMs(), files.length, engine.manualLoop(), beatMap[0]?.march ? marchSteps(beatMap[0].march) : undefined);
@@ -1302,7 +1300,7 @@ export default function Home() {
     }
 
     const initialGeneration = endingGeneration.current;
-    if (engine) await engine.prepareCueAudio();
+    if (engine) await engine.prepareCueAudio(selectedTrack && /^(new )?knights of st john$/.test(normalizeTrackName(selectedTrack.title))?"knights_ending_beat.wav":"Ending Beat.wav");
     if (initialGeneration !== endingGeneration.current) return;
 
     if (
@@ -1335,11 +1333,20 @@ export default function Home() {
     const position = engine.getMainPositionMs();
     const fastEnding = profileFor(selectedTrack)==="Fast March" && !isNcdccTrack(selectedTrack)
       && !normalizeTrackName(selectedTrack.title).includes("knights of st john");
-    if (fastEnding) beatMap = cueGrid(beatMap);
+    const map=fastEnding ? (beatMap[0]?.march ? marchSteps(beatMap[0].march) : recording(selectedTrack)) : null;
+    const duration=engine.getMainDurationMs();
+    if(map && (!duration || Math.abs(map[0]-duration)>180)){
+      setSyncStatus("Check recording • ending timing does not match duration");
+      setEndingAction(null);
+      return;
+    }
+    const left=map?.[1];
+    if(left) beatMap=endingGrid(beatMap,left,selectedTrack.title);
     let target = nextPhraseBoundaryMs(beatMap, position, 500);
     if (target === null) {
-      target = nextQuantizedBeatMs(beatMap, position, 250);
+      target = left ? left.find(t=>t>=position+250)??null : nextQuantizedBeatMs(beatMap, position, 250);
     }
+    if(target===null&&left)setSyncStatus("No LEFT step left for an ending");
     if (target === null) {
       setEndingAction(null);
       return;
@@ -1436,7 +1443,7 @@ export default function Home() {
 
     const endingRow = beatContextForPosition(beatMap, target);
     const endingFullInterval = Math.max(1, endingRow?.full_ms ?? 500);
-    const fitted = fastEnding ? engine.prepareFittedEnding(endingFullInterval) : null;
+    const fitted = fastEnding ? engine.prepareFittedEnding(endingFullInterval,left?endingOffsets(left,target,endingFullInterval):undefined) : null;
     const endingLeadMs = (fitted ? preRoll : 110) + (isNcdccTrack(selectedTrack) ? endingFullInterval : 0);
     const cueStart = Math.max(position, target - endingLeadMs);
     const delay = Math.max(0, cueStart - position);
@@ -1450,9 +1457,7 @@ export default function Home() {
     pendingEndingRef.current = true;
     engine.setRepeatSuppressed(true);
 
-    const isKnights =
-      normalizeTrackName(selectedTrack.title) ===
-      normalizeTrackName("Knights of St John");
+    const isKnights = /^(new )?knights of st john$/.test(normalizeTrackName(selectedTrack.title));
     const endingDuckLevel = getSelectedTrackEndingDuckLevel(selectedTrack);
 
     setStatus(
@@ -1706,7 +1711,7 @@ export default function Home() {
     return (
       <main className="access-shell">
         <div className="access-card">
-          <h1>Parade Suite <small>v1.5.1</small></h1>
+          <h1>Parade Suite <small>v1.5.2</small></h1>
           <p className="hint">Checking access…</p>
         </div>
       </main>
@@ -1717,7 +1722,7 @@ export default function Home() {
     return (
       <main className="access-shell">
         <form className="access-card" onSubmit={submitPasscode}>
-          <h1>Parade Suite <small>v1.5.1</small></h1>
+          <h1>Parade Suite <small>v1.5.2</small></h1>
           <p>Enter your 4-digit passcode</p>
 
           <input
@@ -1765,7 +1770,7 @@ export default function Home() {
               <circle cx="14" cy="14" r="14" fill="var(--accent)" />
               <path d="M6 13v3m4-7v11m4-14v16m4-12v9m4-7v4" stroke="var(--bg)" strokeWidth="2" strokeLinecap="round"/>
             </svg>
-            Parade Suite <small>v1.5.1</small>
+            Parade Suite <small>v1.5.2</small>
           </strong>
           <button onClick={() => void newParade()}>New</button>
           <button onClick={() => paradeFileInput.current?.click()}>Open</button>

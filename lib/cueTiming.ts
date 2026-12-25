@@ -1,17 +1,41 @@
 import type { BeatRow } from "./types";
 
-// Estimated attack offsets for the supplied Marching With Pride recording.
-// Correct the cue clock only. Do not move loop points or edit the original LIB.
-const markers = [0,3764,7834,11954,15955,20094,24102,28135,32174,36206,40341,44365,48368,52389,56506,60565,64574,68572];
-const offsets = [60,70,80,75,80,30,75,95,85,85,75,70,85,90,65,75,85,95];
+// Work on a copy of the phrase map. The source repeat points remain untouched.
+export function endingGrid(rows:BeatRow[],left:number[],title:string):BeatRow[]{
+  if(!left.length)return rows;
+  const starts=new Set<number>();
+  // The legacy Escort map ends halfway through and belongs to a different tempo.
+  // Drum solo markers include the preparatory patterns. Count from step-off.
+  const useStepOff=!rows[0]?.march && ["escorttothecolour","corpofdrumsolo","markersdrumsolo"]
+    .includes(title.toLowerCase().replace(/[^a-z]/g,""));
+  if(!useStepOff){
+    for(const row of rows){
+      if(row.start_ms===0)continue;
+      const t=left.reduce((a,b)=>Math.abs(b-row.start_ms)<Math.abs(a-row.start_ms)?b:a);
+      if(Math.abs(t-row.start_ms)<=260)starts.add(t);
+    }
+  }
+  if(!starts.size)left.forEach((t,i)=>{if(i%4===0)starts.add(t)});
+  return left.flatMap((t,i)=>{
+    if(!starts.has(t))return [];
+    const j=Math.min(left.length-1,i+4);
+    const interval=j>i?(left[j]-t)/(2*(j-i)):i?(t-left[i-1])/2:500;
+    return [{start_ms:t,full_ms:interval,half_ms:interval/2}];
+  });
+}
 
-export function cueGrid(rows: BeatRow[]) {
-  if (rows.length !== markers.length || rows.some((r,i) => markers[i] !== r.start_ms)) return rows;
-  const starts = markers.map((t,i) => t + offsets[i]);
-  return rows.map((r,i) => ({
-    ...r, start_ms: starts[i],
-    full_ms: i+1 < starts.length ? (starts[i+1]-starts[i])/8 : r.full_ms,
-  }));
+// Seven attacks in Ending Beat.wav. Each pair and the final two LEFT hits
+// follow the performance, including small changes in marching speed.
+export function endingOffsets(left:number[],target:number,beat:number){
+  const i=left.indexOf(target);
+  if(i<0)return undefined;
+  const gaps:number[]=[];
+  for(let j=0;j<3;j++){
+    const interval=left[i+j+1]-left[i+j];
+    gaps.push(interval>=800&&interval<=1300?interval:beat*2);
+  }
+  const [a,b,c]=gaps;
+  return [0,a/4,a,a+b/4,a+b,a+b+c/2,a+b+c];
 }
 
 export function nextCount(rows: BeatRow[], position: number, lead = 65) {
@@ -28,13 +52,13 @@ export function nextCount(rows: BeatRow[], position: number, lead = 65) {
 }
 
 export const preRoll = 15;
-export function fitEnding(context: AudioContext, input: AudioBuffer, beat: number) {
+export function fitEnding(context: AudioContext, input: AudioBuffer, beat: number, timing?: number[]) {
   // Only slice the measured standard WAV. Keep Knights and custom files intact.
   if (Math.abs(input.duration - 3.742) > 0.001 || !(beat >= 400 && beat <= 650)) return null;
   const frame = (ms: number) => Math.round(input.sampleRate*ms/1000);
   const starts = [220,479,1171,1430,2106,2623,3137].map(t => frame(t-preRoll));
   starts.push(input.length);
-  const offsets = [0,.5,2,2.5,4,5,6].map(t => frame(t*beat));
+  const offsets = (timing ?? [0,.5,2,2.5,4,5,6].map(t=>t*beat)).map(frame);
   const length = offsets[6] + input.length - starts[6];
   const result = context.createBuffer(input.numberOfChannels, length, input.sampleRate);
   const fade = frame(5);

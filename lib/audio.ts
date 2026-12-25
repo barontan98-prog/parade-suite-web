@@ -781,7 +781,8 @@ export class AudioEngine {
     } catch {}
   }
 
-  async prepareCueAudio(): Promise<void> {
+  async prepareCueAudio(only?:string): Promise<void> {
+    if(only){await this.loadCueBuffer(only);return}
     await this.unlockCueAudio();
 
     // Canonical cue set shared with the Windows folder.
@@ -797,7 +798,18 @@ export class AudioEngine {
   }
 
 
+  private pendingCueBuffers=new Map<string,Promise<AudioBuffer|null>>();
+
   private async loadCueBuffer(filename: string): Promise<AudioBuffer | null> {
+    const pending=this.pendingCueBuffers.get(filename);
+    if(pending)return pending;
+    const job=this.decodeCue(filename);
+    this.pendingCueBuffers.set(filename,job);
+    try{return await job}
+    finally{this.pendingCueBuffers.delete(filename)}
+  }
+
+  private async decodeCue(filename:string):Promise<AudioBuffer|null>{
     await this.unlockCueAudio();
     if (!this.cueContext) return null;
 
@@ -1278,10 +1290,10 @@ export class AudioEngine {
     this.ending.load();
   }
 
-  prepareFittedEnding(beat: number) {
+  prepareFittedEnding(beat: number, offsets?: number[]) {
     const original = this.cueBuffers.get("Ending Beat.wav");
     if (!original || this.cueContext?.state !== "running") return null;
-    return fitEnding(this.cueContext, original, beat);
+    return fitEnding(this.cueContext, original, beat, offsets);
   }
 
   playFittedEnding(buffer: AudioBuffer, startMs: number, level: number): Promise<void> {
