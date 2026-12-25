@@ -375,3 +375,15 @@ input[type=range]:hover { accent-color:var(--accent) }
 .march-editor [role=alert]{color:#ffccad}
 .windows-library-buttons{flex-wrap:wrap;gap:6px}
 .windows-library-buttons button{padding-inline:11px}
+.windows-library-list .windows-library-item{grid-template-columns:34px minmax(0,1fr) auto;gap:8px}
+.timing-label{font-size:11px;line-height:1.3;color:#b9d6d1;max-width:80px;text-align:right}
+.timing-label[data-warn=true]{color:#ffc991}
+.march-editor .tap button{touch-action:manipulation}
+.march-editor .measured{border-left:2px solid #92bbb4;padding-left:12px;line-height:1.5}
+.march-editor .timing-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;background:#0b191e;border-radius:12px;margin:12px 0}
+.timing-tabs button[aria-pressed=true]{background:#808a9f;color:#09191f}
+.march-editor select{display:block;margin:5px 0 10px;width:100%}
+.march-editor audio[hidden]{display:none}
+.windows-library-item .loop-caption{font-size:11px;color:#a9c1c7}
+.windows-library-item .timing-label{max-width:66px}
+.timing-filters{display:flex;gap:6px}.timing-filters select{min-width:0;flex:1;font-size:12px;padding-inline:6px}

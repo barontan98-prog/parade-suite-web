@@ -94,9 +94,7 @@ export class AudioEngine {
   }
 
   private bindMainEnded() {
-    this.main.addEventListener("ended", () => this.handleMainEnded(), {
-      once: true,
-    });
+    this.main.onended = () => this.handleMainEnded();
   }
 
   setMusicVolume(value: number) {
@@ -145,15 +143,17 @@ export class AudioEngine {
     this.repeatSuppressed = value;
   }
 
-  async playMain(url: string, repeatConfig: RepeatConfig) {
+  private playbackId=0;
+  async playMain(url: string, repeatConfig: RepeatConfig, initialMs=0) {
     this.stopMain();
 
+    const id=this.playbackId;
     this.repeatConfig = repeatConfig;
     this.repeatSuppressed = false;
     this.mainUrl = url;
 
     this.main.src = url;
-    this.main.currentTime = 0;
+    this.main.currentTime = initialMs/1000;
     this.main.loop = false;
     this.main.volume = this.musicVolume;
 
@@ -168,10 +168,12 @@ export class AudioEngine {
 
     this.bindMainEnded();
     await this.main.play();
-    this.startRepeatMonitor();
+    if(id===this.playbackId)this.startRepeatMonitor();
   }
 
   stopMain() {
+    this.playbackId++;
+    this.repeatConfig=null;
     this.cancelManualCues();
     this.duckGeneration += 1;
     cancelAnimationFrame(this.monitorFrame);
@@ -190,6 +192,8 @@ export class AudioEngine {
   }
 
   hardStopMain() {
+    this.playbackId++;
+    this.repeatConfig=null;
     this.cancelManualCues();
     this.duckGeneration += 1;
     cancelAnimationFrame(this.monitorFrame);
@@ -332,6 +336,7 @@ export class AudioEngine {
   ) {
     if (this.repeatCrossfadeActive || !this.mainUrl) return;
 
+    const id=this.playbackId;
     this.repeatCrossfadeActive = true;
 
     const outgoing = this.main;
@@ -363,6 +368,7 @@ export class AudioEngine {
       });
     }
 
+    if(id!==this.playbackId)return;
     try {
       incoming.currentTime = incomingStartMs / 1000;
     } catch {}
@@ -376,6 +382,7 @@ export class AudioEngine {
       return;
     }
 
+    if(id!==this.playbackId)return;
     // Exact Windows source step counts.
     const steps = repeatStartMs === 0 ? 5 : 11;
     const intervalMs = Math.max(9, Math.floor(activeCrossfadeMs / steps));
@@ -384,6 +391,7 @@ export class AudioEngine {
       let step = 0;
 
       const timer = window.setInterval(() => {
+        if(id!==this.playbackId){window.clearInterval(timer);resolve();return}
         step += 1;
         const frac = Math.min(1, step / steps);
 
@@ -397,6 +405,7 @@ export class AudioEngine {
       }, intervalMs);
     });
 
+    if(id!==this.playbackId)return;
     // Same bridge logic as Windows: switch the primary channel to the
     // position already reached by the repeat channel, then release bridge.
     const bridgePositionMs = Math.max(
@@ -417,11 +426,13 @@ export class AudioEngine {
     try {
       await outgoing.play();
     } catch {
+      if(id!==this.playbackId)return;
       incoming.volume = targetVolume;
       this.repeatCrossfadeActive = false;
       return;
     }
 
+    if(id!==this.playbackId)return;
     // Second-stage handoff: crossfade from the bridge player back to the
     // primary player instead of cutting the bridge after a fixed 80 ms.
     const bridgeReleaseMs = this.repeatBridgeReleaseMs;
@@ -435,6 +446,7 @@ export class AudioEngine {
       let step = 0;
 
       const timer = window.setInterval(() => {
+        if(id!==this.playbackId){window.clearInterval(timer);resolve();return}
         step += 1;
         const frac = Math.min(1, step / bridgeSteps);
 
@@ -448,6 +460,7 @@ export class AudioEngine {
       }, bridgeIntervalMs);
     });
 
+    if(id!==this.playbackId)return;
     outgoing.volume = targetVolume;
     incoming.pause();
     incoming.removeAttribute("src");

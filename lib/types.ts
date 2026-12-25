@@ -1,6 +1,7 @@
 export type TrackAction = "Repeat" | "End" | "Interlude";
 
 export type BeatRow = {
+  profile?: import("./playbackSettings").Profile;
   march?: import("./MarchTiming").Calibration;
   start_ms: number;
   half_ms: number;
@@ -8,6 +9,8 @@ export type BeatRow = {
 };
 
 export type Track = {
+  // Local migration flag. Never sent as a database column.
+  recoveredLoop?: boolean;
   id: string;
   title: string;
   category: string;
