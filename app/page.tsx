@@ -1,5 +1,6 @@
 "use client";
 
+import { InterludeEditor, placeholder, cleanMix, Disc, type Mix } from "@/lib/Interlude";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   createTrack,
@@ -113,6 +114,7 @@ function defaultAction(track: Track): TrackAction {
 type ParadeSequenceFile = {
   type: "parade-suite-sequence";
   version: 2;
+  interlude?: {files:string[],seconds:number};
   name?: string;
   sequence: Array<{
     track: string;
@@ -169,7 +171,7 @@ export default function Home() {
   const paradeFileInput = useRef<HTMLInputElement | null>(null);
   const libFileInput = useRef<HTMLInputElement | null>(null);
 
-  const [tab, setTab] = useState<"editor" | "manager">("editor");
+  const [tab, setTab] = useState<"editor" | "mix" | "manager">("editor");
   const [calibrating, setCalibrating] = useState<Track|null>(null);
   const [tracks, setTracks] = useState<Track[]>([]);
   const [sequence, setSequence] = useState<SequenceItem[]>([]);
@@ -282,6 +284,37 @@ export default function Home() {
   const [loginMessage, setLoginMessage] = useState("");
   const [loginBusy, setLoginBusy] = useState(false);
 
+  const [mix,setMix]=useState<Mix>(cleanMix());
+  const [covers,setCovers]=useState<Record<string,string>>({});
+  const [running,setRunning]=useState(false);
+  const [stopping,setStopping]=useState(false);
+  const [slot,setSlot]=useState(0);
+  const [failed,setFailed]=useState(false);
+  const library=useMemo(()=>tracks.filter(isInterludeTrack),[tracks]);
+  const queue=mix.ids.flatMap(id=>library.find(t=>t.id===id)??[]);
+  function lookup(id:string){return id===placeholder.id?placeholder:tracks.find(t=>t.id===id)}
+  async function refresh(){
+    const res=await fetch("/api/interlude-art",{cache:"no-store"});
+    if(!res.ok) throw Error();
+    setCovers(await res.json());
+  }
+  function saveMix(next:Mix){
+    if(!accessUser)return;
+    try{
+      localStorage.setItem("parade-mix:"+accessUser.id,JSON.stringify(next));
+      setMix(next);
+    }catch{alert("Could not save playlist. Check browser storage.")}
+  }
+  function addMix(){
+    void addTrackToSequence(placeholder);
+    setTab("editor");
+  }
+  useEffect(()=>{
+    if(!accessUser)return;
+    try{setMix(cleanMix(JSON.parse(localStorage.getItem("parade-mix:"+accessUser.id)||"{}")))}
+    catch{setMix(cleanMix())}
+    void refresh().catch(()=>setCovers({}));
+  },[accessUser]);
   const [adminOpen, setAdminOpen] = useState(false);
   const [adminUsers, setAdminUsers] = useState<AdminUser[]>([]);
   const [adminMessage, setAdminMessage] = useState("");
@@ -315,7 +348,7 @@ export default function Home() {
       }
     })();
 
-    return () => clearScheduledTimers();
+    return () => {clearScheduledTimers();audio.current?.stopInterludeImmediately()};
   }, []);
 
   useEffect(() => {
@@ -365,9 +398,6 @@ export default function Home() {
     };
   }, [accessUser?.id]);
 
-  useEffect(() => {
-    audio.current?.setInterludeVolume(interludeLive / 100);
-  }, [interludeLive]);
 
   useEffect(() => {
     audio.current?.setMusicVolume(musicVolume / 100);
@@ -375,6 +405,15 @@ export default function Home() {
 
   useEffect(() => {
     const timer = window.setInterval(() => {
+      const state=audio.current?.interludeState();
+      setRunning(!!state?.playing);
+      setFailed(!!state?.failed);
+      setSlot(state?.playing?state.index:0);
+      if(state?.playing && !audio.current?.isMainPlaying()){
+        setMainPositionMs(state.position);
+        setMainDurationMs(state.duration);
+        return;
+      }
       setMainPositionMs(audio.current?.getMainPositionMs() ?? 0);
       setMainDurationMs(audio.current?.getMainDurationMs() ?? 0);
     }, 150);
@@ -630,10 +669,10 @@ export default function Home() {
   function saveParadeSequence() {
     const entries = sequence
       .map((item) => {
-        const track = tracks.find((candidate) => candidate.id === item.track_id);
+        const track = lookup(item.track_id);
         if (!track) return null;
         return {
-          track: musicFileName(track),
+          track: track===placeholder?placeholder.id:musicFileName(track),
           action: item.action,
         };
       })
@@ -646,6 +685,7 @@ export default function Home() {
       type: "parade-suite-sequence",
       version: 2,
       sequence: entries,
+      ...(entries.some(e=>e.track===placeholder.id)?{interlude:{files:queue.map(musicFileName),seconds:mix.seconds}}:{}),
     };
 
     const blob = new Blob(
@@ -697,7 +737,7 @@ export default function Home() {
         if (!entry || typeof entry.track !== "string") continue;
 
         const key = normalizedMusicFileName(entry.track);
-        const track = trackByName.get(key);
+        const track = entry.track===placeholder.id?placeholder:trackByName.get(key);
 
         if (!track) {
           missing.push(entry.track);
@@ -719,6 +759,16 @@ export default function Home() {
         });
       }
 
+      if(raw.interlude && Array.isArray(raw.interlude.files)){
+        const ids:string[]=[];
+        for(const name of raw.interlude.files){
+          if(typeof name!=="string")continue;
+          const t=trackByName.get(normalizedMusicFileName(name));
+          if(t&&isInterludeTrack(t))ids.push(t.id);
+          else missing.push(name);
+        }
+        saveMix(cleanMix({ids,seconds:raw.interlude.seconds}));
+      }
       // Replace only the Parade Sequence. Music/library records are untouched.
       await Promise.all(sequence.map((item) => deleteUserSequenceItem(item.id)));
 
@@ -766,9 +816,21 @@ export default function Home() {
     selectedIndex === null ? null : sequence[selectedIndex] ?? null;
 
   const selectedTrack = selected
-    ? tracks.find((track) => track.id === selected.track_id) ?? null
+    ? lookup(selected.track_id) ?? null
     : null;
 
+  const generic=selectedTrack===placeholder;
+  const inter=isInterludeTrack(selectedTrack);
+  const [activeMix,setActiveMix]=useState<Track[]>([]);
+  const [activeRow,setActiveRow]=useState("");
+  const playingHere=running && selected?.id===activeRow;
+  const song=running?activeMix[slot]:generic?queue[0]:inter?selectedTrack:null;
+  useEffect(()=>{
+    if(inter && song && !running) audio.current?.primeInterlude(song.file_url);
+  },[inter,song?.file_url,running]);
+  useEffect(()=>{
+    if(playingHere && tab==="manager")document.querySelector('.mix-queue [aria-current=true]')?.scrollIntoView({block:"nearest"});
+  },[playingHere,tab,slot]);
   const fadeEndsAndAdvances =
     selectedTrack !== null &&
     ["Fanfares", "Inspection Tunes"].includes(selectedTrack.category);
@@ -779,7 +841,7 @@ export default function Home() {
       : null;
 
   const nextTrack = nextItem
-    ? tracks.find((track) => track.id === nextItem.track_id) ?? null
+    ? lookup(nextItem.track_id) ?? null
     : null;
 
   // Keep Now Playing clean: show only the sequence action itself.
@@ -1097,7 +1159,7 @@ export default function Home() {
 
   async function playIndex(index: number) {
     const item = sequence[index];
-    const track = item ? tracks.find((x) => x.id === item.track_id) : null;
+    const track = item ? lookup(item.track_id) : null;
     if (!item || !track) return;
 
     setSelectedIndex(index);
@@ -1178,6 +1240,8 @@ export default function Home() {
   }
 
   async function playSelected() {
+    if(stopping || (inter && audio.current?.isInterludePlaying()))return;
+    audio.current?.stopPreview();setPreviewTrackId(null);
 
     try {
       if (selectedTrack && isInterludeTrack(selectedTrack)) {
@@ -1557,6 +1621,7 @@ export default function Home() {
   async function stopSelected() {
 
     if (selectedTrack && isInterludeTrack(selectedTrack)) {
+      if(running&&!playingHere){setSelectedIndex(sequence.findIndex(row=>row.id===activeRow));return}
       await stopInterlude("stop");
       return;
     }
@@ -1651,19 +1716,23 @@ export default function Home() {
     setButtonActive("restore", false);
   }
 
-  async function playInterlude() {
+  async function playInterlude(start=0) {
     if (!selectedTrack || !isInterludeTrack(selectedTrack)) {
       setStatus("SELECT AN INTERLUDE TRACK FROM THE PLAYLIST");
       return;
     }
 
     try {
+      if(stopping)return;
+      const list=generic?queue:[selectedTrack];
+      if(!list[start]){setStatus("ADD TRACKS IN INTERLUDE EDITOR");return}
+      audio.current?.stopPreview();setPreviewTrackId(null);
       setInterludeLive(interludeDefault);
-      audio.current?.setInterludeVolume(interludeDefault / 100);
-      await audio.current?.playInterlude(
-        selectedTrack.file_url,
-        interludeDefault / 100
-      );
+      setActiveMix(list);setActiveRow(selected?.id??"");
+      setSlot(start);
+      await audio.current?.playInterlude(list[start].file_url,interludeDefault/100,
+        list.map(t=>t.file_url),mix.seconds,start);
+      setRunning(true);
       setStatus("INTERLUDE PLAYING • LOOP ACTIVE");
     } catch (error) {
       console.error("Interlude playback failed", error);
@@ -1698,6 +1767,8 @@ export default function Home() {
       return;
     }
 
+    if(stopping)return;
+    setStopping(true);
     setStatus("INTERLUDE FADING • 5 seconds");
 
     // Capture the playlist position before the asynchronous 5-second fade.
@@ -1708,6 +1779,7 @@ export default function Home() {
       interludeDefault / 100
     );
 
+    setStopping(false);setRunning(false);setSlot(0);
     // The End Song action is complete as soon as the 5-second fade has
     // reached 0%, the Interlude is stopped, and the track is reset to 00:00.
     // The separate 2-second muted/default-volume reset may continue in the
@@ -1730,7 +1802,7 @@ export default function Home() {
     return (
       <main className="access-shell">
         <div className="access-card">
-          <h1>Parade Suite <small>v1.5.3</small></h1>
+          <h1>Parade Suite <small>v1.5.4</small></h1>
           <p className="hint">Checking access…</p>
         </div>
       </main>
@@ -1741,7 +1813,7 @@ export default function Home() {
     return (
       <main className="access-shell">
         <form className="access-card" onSubmit={submitPasscode}>
-          <h1>Parade Suite <small>v1.5.3</small></h1>
+          <h1>Parade Suite <small>v1.5.4</small></h1>
           <p>Enter your 4-digit passcode</p>
 
           <input
@@ -1789,7 +1861,7 @@ export default function Home() {
               <circle cx="14" cy="14" r="14" fill="var(--accent)" />
               <path d="M6 13v3m4-7v11m4-14v16m4-12v9m4-7v4" stroke="var(--bg)" strokeWidth="2" strokeLinecap="round"/>
             </svg>
-            Parade Suite <small>v1.5.3</small>
+            Parade Suite <small>v1.5.4</small>
           </strong>
           <button onClick={() => void newParade()}>New</button>
           <button onClick={() => paradeFileInput.current?.click()}>Open</button>
@@ -1835,6 +1907,8 @@ export default function Home() {
         >
           Editor
         </button>
+        <button
+          className={tab==="mix"?"active":""} onClick={()=>setTab("mix")}>Interlude Editor</button>
         <button
           className={tab === "manager" ? "active" : ""}
           onClick={() => setTab("manager")}
@@ -1963,7 +2037,7 @@ export default function Home() {
             </section>
 
             <section className="windows-sequence-pane">
-              <label>Parade Sequence</label>
+              <div className="mix-heading"><strong>Parade Sequence</strong><button onClick={addMix}>+ Interlude Music</button></div>
               <div className="windows-sequence-table">
                 <div className="windows-sequence-header">
                   <span>#</span>
@@ -1974,7 +2048,7 @@ export default function Home() {
 
                 <div className="windows-sequence-body">
                   {sequence.map((item, index) => {
-                    const track = tracks.find((x) => x.id === item.track_id);
+                    const track = lookup(item.track_id);
                     if (!track) return null;
 
                     return (
@@ -2053,6 +2127,9 @@ export default function Home() {
           </fieldset>
         </section>
       ) : (
+        tab==="mix"? <InterludeEditor {...{library,mix,covers,refresh,previewId:previewTrackId}}
+          locked={running||stopping||!!audio.current?.isMainPlaying()} admin={accessUser.role==="admin"}
+          save={saveMix} preview={previewMusic} add={addMix}/> :
         <section className="windows-manager">
           <div className="windows-manager-title">Parade Manager</div>
 
@@ -2063,7 +2140,7 @@ export default function Home() {
                   <legend>Playlist</legend>
                   <div className="windows-playlist">
                     {sequence.map((item, index) => {
-                      const track = tracks.find((x) => x.id === item.track_id);
+                      const track = lookup(item.track_id);
                       if (!track) return null;
                       return (
                         <button
@@ -2086,6 +2163,7 @@ export default function Home() {
 
                 <fieldset className="windows-actions-box">
                   <legend>Actions</legend>
+                  {!inter && <>
                   <button
                     className={endingAction === "next" ? "action-active" : ""}
                     onClick={() => requestMusicalEnding("next")}
@@ -2104,16 +2182,7 @@ export default function Home() {
                   >
                     {fadeEndsAndAdvances ? "Fade End Song" : "Fade"}
                   </button>
-                  {selectedTrack && isInterludeTrack(selectedTrack) && (
-                    <button
-                      className={`restore-button ${
-                        activeButtons.has("restore") ? "action-active" : ""
-                      }`}
-                      onClick={() => void restoreInterludeDefault()}
-                    >
-                      Restore Interlude
-                    </button>
-                  )}
+                  </>}
                 </fieldset>
 
                 <fieldset className="windows-cues-box">
@@ -2152,7 +2221,7 @@ export default function Home() {
                 </div>
                 <div className="windows-current-title">
                   {selectedTrack
-                    ? displayMusicName(selectedTrack)
+                    ? displayMusicName(inter && (!running||playingHere)?song??selectedTrack:selectedTrack)
                     : "No Parade Music Loaded"}
                 </div>
                 <div className={`windows-current-action ${currentActionClass}`}>
@@ -2176,7 +2245,7 @@ export default function Home() {
                   value={Math.min(mainPositionMs, Math.max(1, mainDurationMs))}
                   onChange={(e) => {
                     const value = Number(e.target.value);
-                    audio.current?.seekMain(value);
+                    if(running && !audio.current?.isMainPlaying()) audio.current?.seekInterlude(value);else audio.current?.seekMain(value);
                     setMainPositionMs(value);
                   }}
                 />
@@ -2215,12 +2284,27 @@ export default function Home() {
             <aside className="windows-interlude-column">
               <fieldset>
                 <legend>Interlude Music</legend>
-                <TrackIcon track={isInterludeTrack(selectedTrack) ? selectedTrack : null} />
-                <div className="interlude-playing-text">
-                  {isInterludeTrack(selectedTrack)
-                    ? displayMusicName(selectedTrack)
-                    : "No Interlude Selected"}
-                </div>
+                <Disc track={song} src={song?covers[song.id]:undefined} playing={running}/>
+                <div className="interlude-playing-text">{song?displayMusicName(song):generic?"Add tracks in Interlude Editor":"No Interlude Selected"}</div>
+                {failed&&<small role="alert">Next track unavailable. Check the playlist.</small>}
+                {generic&&queue.length!==mix.ids.length&&<small>Unavailable tracks skipped</small>}
+                {running&&!playingHere&&<button disabled={stopping} onClick={async()=>{
+                  if(sequence.some(row=>row.id===activeRow)){
+                    setSelectedIndex(sequence.findIndex(row=>row.id===activeRow));return;
+                  }
+                  setStopping(true);
+                  await audio.current?.fadeInterludeToStop(5000,v=>setInterludeLive(Math.round(v*100)),interludeDefault/100);
+                  setStopping(false);
+                }}>{sequence.some(row=>row.id===activeRow)?"Show playing interlude":"Stop interlude"}</button>}
+                {inter&&(!running||playingHere)&&<div className="mix-controls">
+                  <button disabled={running||stopping||!song} onClick={playSelected}>▶ Play</button>
+                  <button disabled={stopping} onClick={()=>void stopSelected()}>■ Stop</button>
+                  <button disabled={!running||stopping||!generic||queue.length<2} onClick={()=>void audio.current?.nextInterlude()}>Next Music</button>
+                  <button disabled={stopping} onClick={()=>void stopInterlude("end")}>End Music</button>
+                  <button disabled={!running||stopping} onClick={()=>void fadeSelected()}>Fade</button>
+                  <button disabled={!running||stopping} onClick={()=>void restoreInterludeDefault()}>Restore Interlude</button>
+                </div>}
+                <div className="mix-levels">
                 <label className="default-box">
                   <strong>Default %</strong>
                   <input
@@ -2249,6 +2333,7 @@ export default function Home() {
                     }
                   />
                 </label>
+                </div>
                 <h3>Interlude Volume</h3>
                 <div className="scale">
                   <span>0</span><span>25</span><span>50</span><span>75</span><span>100</span>
@@ -2259,9 +2344,15 @@ export default function Home() {
                   min="0"
                   max="100"
                   value={interludeLive}
-                  onChange={(e) => setInterludeLive(Number(e.target.value))}
+                  disabled={stopping} onChange={(e) => {setInterludeLive(Number(e.target.value));audio.current?.setInterludeVolume(Number(e.target.value)/100)}}
                 />
                 <div className="live-value">{interludeLive}%</div>
+                <h3>Interlude Music Playlist</h3>
+                <div className="mix-queue">
+                  {queue.map((t,i)=><button key={i} aria-current={generic&&(!running||playingHere)&&slot===i}
+                    disabled={!generic||stopping||(running&&!playingHere)} onClick={()=>void playInterlude(i)}>{i+1}. {displayMusicName(t)}</button>)}
+                  {!queue.length&&<button onClick={()=>setTab("mix")}>Open Interlude Editor</button>}
+                </div>
               </fieldset>
             </aside>
           </div>
@@ -2275,7 +2366,7 @@ export default function Home() {
               value={Math.min(mainPositionMs, Math.max(1, mainDurationMs))}
               onChange={(e) => {
                 const value = Number(e.target.value);
-                audio.current?.seekMain(value);
+                if(running && !audio.current?.isMainPlaying()) audio.current?.seekInterlude(value);else audio.current?.seekMain(value);
                 setMainPositionMs(value);
               }}
             />

@@ -18,7 +18,16 @@ export type RepeatConfig = {
 
 export class AudioEngine {
   private interludeContext: AudioContext | null = null;
-  private interludeSource: MediaElementAudioSourceNode | null = null;
+  private other = new Audio();
+  private levels = new Map<HTMLAudioElement, GainNode>();
+  private playlist: string[] = [];
+  private index = 0;
+  private overlap = 5;
+  private transition = 0;
+  private switching = false;
+  private watch = 0;
+  private finish = 0;
+  private failed = false;
   private interludeGain: GainNode | null = null;
   private interludeResetGeneration = 0;
 
@@ -524,16 +533,17 @@ export class AudioEngine {
       this.interludeContext = new AudioContextCtor();
     }
 
-    if (!this.interludeSource) {
-      try {
-        this.interludeSource =
-          this.interludeContext.createMediaElementSource(this.interlude);
-        this.interludeGain = this.interludeContext.createGain();
-        this.interludeSource.connect(this.interludeGain);
-        this.interludeGain.connect(this.interludeContext.destination);
-      } catch {
-        // If Safari already associated the element with a MediaElementSource,
-        // keep the existing graph and continue.
+    if (!this.interludeGain) {
+      const ctx = this.interludeContext;
+      this.interludeGain = ctx.createGain();
+      this.interludeGain.connect(ctx.destination);
+      for (const deck of [this.interlude, this.other]) {
+        deck.crossOrigin = 'anonymous';
+        deck.volume = 1;
+        deck.preload = 'auto';
+        const gain = ctx.createGain();
+        ctx.createMediaElementSource(deck).connect(gain).connect(this.interludeGain);
+        this.levels.set(deck, gain);
       }
     }
 
@@ -619,41 +629,119 @@ export class AudioEngine {
     );
   }
 
-  async playInterlude(url: string, volume: number) {
-    this.interludeResetGeneration += 1;
-    this.interlude.pause();
+  private level(deck: HTMLAudioElement, value: number, seconds = 0) {
+    const param = this.levels.get(deck)?.gain;
+    if (!param || !this.interludeContext) { deck.volume = value; return; }
+    const now = this.interludeContext.currentTime;
+    const start = param.value;
+    param.cancelScheduledValues(now);
+    param.setValueAtTime(seconds ? start : value, now);
+    if (seconds) param.linearRampToValueAtTime(value, now + seconds);
+  }
 
-    if (this.interlude.src !== url) {
+  private cancelOverlap() {
+    ++this.transition;
+    clearTimeout(this.finish);
+    this.switching = false;
+    this.other.pause();
+    this.level(this.other, 0);
+    this.level(this.interlude, 1);
+  }
+
+  private primeNext() {
+    if (this.playlist.length < 2) return;
+    const url = this.playlist[(this.index + 1) % this.playlist.length];
+    this.other.loop = false;
+    if (this.other.src !== url || this.other.error) {
+      this.other.src = url;
+      this.other.load();
+    } else this.other.currentTime = 0;
+  }
+
+  private seconds() {
+    return Math.min(this.overlap, this.interlude.duration / 2,
+      (this.other.duration || Infinity) / 2);
+  }
+
+  async nextInterlude() {
+    if (this.switching || this.playlist.length < 2) return;
+    this.switching = true;
+    const token = ++this.transition;
+    this.failed = false;
+    try {
+      if (this.other.error) this.primeNext();
+      await this.other.play();
+      if (token !== this.transition) return;
+      const seconds = Math.max(0, Math.min(this.seconds(),
+        this.interlude.duration - this.interlude.currentTime)) || 0;
+      this.interlude.loop = false;
+      this.level(this.interlude, 0, seconds);
+      this.level(this.other, 1, seconds);
+      [this.interlude, this.other] = [this.other, this.interlude];
+      this.index = (this.index + 1) % this.playlist.length;
+      this.finish = window.setTimeout(() => {
+        if (token !== this.transition) return;
+        this.cancelOverlap();
+        this.primeNext();
+      }, seconds * 1000);
+    } catch {
+      if (token !== this.transition) return;
+      this.failed = true;
+      this.switching = false;
+      this.interlude.loop = true;
+      if (this.interlude.ended) void this.interlude.play().catch(() => {});
+    }
+  }
+
+  interludeState() {
+    return { index:this.index, failed:this.failed, playing:this.isInterludePlaying(),
+      position:this.interlude.currentTime * 1000, duration:(this.interlude.duration || 0) * 1000 };
+  }
+
+  seekInterlude(ms:number) {
+    this.cancelOverlap();
+    this.interlude.currentTime = ms / 1000;
+    this.primeNext();
+  }
+
+  private haltDecks() {
+    clearInterval(this.watch);
+    this.interlude.pause();
+    this.cancelOverlap();
+    this.playlist = [];
+    this.failed = false;
+  }
+
+  primeInterlude(url:string) {
+    if (!this.isInterludePlaying() && url && this.interlude.src !== url) {
       this.interlude.src = url;
       this.interlude.load();
     }
+  }
 
-    try { this.interlude.currentTime = 0; } catch {}
-    this.interlude.loop = true;
-
-    const targetVolume = Math.max(0, Math.min(1, volume));
-
-    // IMPORTANT iOS/iPadOS Safari:
-    // invoke play() immediately while still inside the operator's Play-button
-    // gesture. Do not await AudioContext setup before making this call.
-    //
-    // The first play begins on the HTMLMediaElement; immediately afterwards we
-    // attach/resume the WebAudio GainNode used by Fade/Restore.
-    this.interlude.volume = targetVolume;
-    const playPromise = this.interlude.play();
-
-    await this.ensureInterludeAudioGraph();
-
-    // Once the media element is routed through WebAudio, keep its own volume at
-    // unity and control audible volume with the GainNode.
-    if (this.interludeGain) {
-      this.interlude.volume = 1.0;
-      this.setInterludeGain(targetVolume);
-    } else {
-      this.interlude.volume = targetVolume;
-    }
-
-    await playPromise;
+  async playInterlude(url: string, volume: number, urls = [url], overlap = 5, index = 0) {
+    ++this.interludeResetGeneration;
+    this.haltDecks();
+    this.index = index;
+    this.playlist = urls;
+    this.overlap = overlap;
+    const ready = this.ensureInterludeAudioGraph();
+    this.level(this.other, 0);
+    this.level(this.interlude, 1);
+    this.interlude.loop = urls.length === 1;
+    if (this.interlude.src !== url || this.interlude.error) this.interlude.src = url;
+    this.interlude.currentTime = 0;
+    this.setInterludeGain(volume);
+    const token = this.transition;
+    const started = this.interlude.play();
+    this.primeNext();
+    await Promise.all([started, ready]);
+    if (token !== this.transition || urls.length < 2) return;
+    this.watch = window.setInterval(() => {
+      if (!this.failed && !this.switching && (this.interlude.ended ||
+          this.interlude.duration - this.interlude.currentTime <= this.seconds()))
+        void this.nextInterlude();
+    }, 40);
   }
 
   setInterludeVolume(volume: number) {
@@ -661,7 +749,7 @@ export class AudioEngine {
   }
 
   isInterludePlaying(): boolean {
-    return !this.interlude.paused && !this.interlude.ended;
+    return this.switching || (!this.interlude.paused && !this.interlude.ended);
   }
 
   async fadeInterludeToLevel(
@@ -710,7 +798,7 @@ export class AudioEngine {
 
     // 2) Once truly silent, stop the element and reset it to the beginning.
     // The GainNode stays at 0%, so any browser seek transient remains inaudible.
-    this.interlude.pause();
+    this.haltDecks();
     try {
       this.interlude.currentTime = 0;
     } catch {}
@@ -736,7 +824,7 @@ export class AudioEngine {
     const generation = ++this.interludeResetGeneration;
 
     this.setInterludeGain(0);
-    this.interlude.pause();
+    this.haltDecks();
     try {
       this.interlude.currentTime = 0;
     } catch {}
