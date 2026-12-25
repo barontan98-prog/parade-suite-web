@@ -1105,6 +1105,7 @@ export class AudioEngine {
     delayMs: number,
     duckLevel = this.duckedMusicLevel
   ): Promise<boolean> {
+    const revision=this.endingRevision, due=performance.now()+delayMs;
     if (!cues.length) return false;
 
     await this.unlockCueAudio();
@@ -1124,6 +1125,8 @@ export class AudioEngine {
     );
     if (loaded.some((cue) => !cue.buffer)) return false;
 
+    if(revision!==this.endingRevision)return true;
+    delayMs=Math.max(0,due-performance.now());
     const baseStart = context.currentTime + Math.max(0.005, delayMs / 1000);
     const scheduledSources: AudioBufferSourceNode[] = [];
 
@@ -1158,6 +1161,7 @@ export class AudioEngine {
       Math.max(0, finalCue.offsetMs) + Math.round(finalBuffer.duration * 1000) + 250;
 
     window.setTimeout(() => {
+      if(revision!==this.endingRevision)return;
       this.duckMusicForCue(totalDurationMs, duckLevel, true);
     }, Math.max(0, delayMs - 10));
 
@@ -1279,7 +1283,9 @@ export class AudioEngine {
   }
 
 
+  private endingRevision=0;
   cancelEndingCue() {
+    this.endingRevision++;
     for (const source of this.endingSources) {
       try { source.stop(); } catch {}
     }

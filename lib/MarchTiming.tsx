@@ -2,6 +2,7 @@
 import {useEffect,useRef,useState} from "react";
 import type {Track, BeatRow} from "./types";
 
+import {slowRecording} from "./slowTiming";
 import {RepeatEditor} from "./RepeatEditor";
 import {cuePatch,profileFor,type Profile,type LoopPatch} from "./playbackSettings";
 import {type Calibration, recording, fitTaps, measuredRows, fastMarch} from "./marchMap";
@@ -25,8 +26,9 @@ export function marchSteps(p:Calibration):[number,number[]]{
 
 export function MarchTiming({track,save,close}:{track:Track;save:(patch:LoopPatch|ReturnType<typeof cuePatch>)=>Promise<void>;close:()=>void}){
  const old=track.timing_map?.[0]?.march;
- const ref=recording(track);
- const [manual,setManual]=useState(!ref||!fastMarch(track)||!!(old&&!old.measured));
+ const slow=profileFor(track)==="Slow March"?slowRecording(track):undefined;
+ const ref=slow?[slow[0],slow[1].filter((_,i)=>i%2===0)] as [number,number[]]:recording(track);
+ const [manual,setManual]=useState(!ref||(!slow&&!fastMarch(track))||!!(old&&!old.measured));
  const player=useRef<HTMLAudioElement>(null),dialog=useRef<HTMLDialogElement>(null);
  const [first,F]=useState(old?String(old.first/1000):""),[bpm,B]=useState(old?String(old.bpm):"");
  const [repeat,R]=useState(false);
@@ -65,7 +67,11 @@ export function MarchTiming({track,save,close}:{track:Track;save:(patch:LoopPatc
  async function commit(){
    try{
     let rows=track.timing_map??[];
-    if(measured&&old&&!old.measured){
+    if(measured&&slow&&profile==="Slow March"){
+      const counts=slow[1];
+      const bpm=60000*(counts.length-1)/(counts.at(-1)!-counts[0]);
+      rows=measuredRows({version:153,duration,first:counts[0],bpm,measured,counts},track);
+    }else if(measured&&old&&!old.measured){
       const restored={version:151,duration,first:measured[0],bpm:old.bpm,measured};
       rows=measuredRows(restored,track);
     }else if(!measured&&editing){
@@ -95,12 +101,12 @@ export function MarchTiming({track,save,close}:{track:Track;save:(patch:LoopPatc
  {profile==="Standard"?<p>Standard playback. Select a marching profile only if you need synchronised cues.</p>:!editing?
  <div><p>{track.timing_map?.length} stored markers · preserved for review. You can save the profile without changing these markers.</p>
  <button onClick={()=>edit(true)}>Replace cue timing</button></div>:<>
- {measured?<p className="measured">Measured LEFT · {measured.length} steps<br/>First LEFT at {(measured[0]/1000).toFixed(3)} s. Timing follows the recording as the tempo changes.</p>:<p>Play from the beginning. Wait through the rolls, then tap every LEFT step at least 8 times. For a steady march, use the flashing LEFT to check the start and the end. Use a measured map for changing tempos.</p>}
+ {measured?<p className="measured">{slow?"Slow March · "+slow[1].length+" counts":"Measured LEFT · "+measured.length+" steps"}<br/>First LEFT at {(measured[0]/1000).toFixed(3)} s. Timing follows the recording as the tempo changes.{slow&&" Check the first LEFT by ear before parade use."}</p>:<p>Play from the beginning. Wait through the rolls, then tap every LEFT step at least 8 times. For a steady march, use the flashing LEFT to check the start and the end. Use a measured map for changing tempos.</p>}
  {measured?<div className="tap">
    <button onClick={()=>setManual(true)}>Use manual timing</button>
    <b style={{opacity:measured.some(t=>time>=t&&time<t+180)?1:.25}}>● LEFT</b>
  </div>:<>
- {ref&&duration>0&&fastMarch(track)&&(Math.abs(duration-ref[0])<=180?
+ {ref&&duration>0&&(slow||fastMarch(track))&&(Math.abs(duration-ref[0])<=180?
    <button onClick={()=>{setManual(false);M("")}}>Use recording timing</button>:<p>Recording duration differs. Check timing manually.</p>)}
  <div className="tap"><button onPointerDown={e=>{if(e.isPrimary&&e.button===0)tap(e.timeStamp)}} onClick={e=>{if(e.detail===0)tap()}} className="primary">Tap LEFT · {taps.length}</button><button onClick={()=>{A([]);F("");B("");M("")}}>Reset taps</button>
  <b style={{opacity:first&&bpm&&phase>=0&&phase%2<.44?1:.25}}>● LEFT</b></div>

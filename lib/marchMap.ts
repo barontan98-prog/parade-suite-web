@@ -1,5 +1,6 @@
 import type { Track, BeatRow } from "./types";
 import {profileFor} from "./playbackSettings";
+import {slowGrid} from "./slowTiming";
 import data from "./leftSteps.json";
 
 const maps = data as unknown as Record<string,[number,number[]]>;
@@ -8,7 +9,7 @@ export function recording(track:Track) {
   return maps[key(track.source_name||"")] ?? maps[key(track.title)];
 }
 export const fastMarch=(t:Track)=>profileFor(t)==="Fast March";
-export type Calibration={first:number;bpm:number;duration:number;start?:number;end?:number;measured?:number[];version?:number};
+export type Calibration={first:number;bpm:number;duration:number;start?:number;end?:number;measured?:number[];counts?:number[];version?:number};
 
 export function measuredRows(profile:Calibration,track:Track):BeatRow[]{
   const steps=profile.measured!;
@@ -42,6 +43,7 @@ export function resolveRecording(t:Track):Track{
 export function timingStatus(t:Track){
   const profile=profileFor(t);
   if(profile==="Standard")return "Standard";
+  if(slowGrid(t))return "Slow March";
   if(!t.timing_map?.length)return "Missing timing";
   if(t.timing_map[0].march)return profile;
   if(profile==="Fast March"&&recording(t))return "Fast March";

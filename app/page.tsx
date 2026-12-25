@@ -8,6 +8,7 @@ import {
   updateTrackTiming,
   uploadAudioFile,
 } from "@/lib/data";
+import {slowGrid, slowTargets, slowEnding} from "@/lib/slowTiming";
 import { profileFor, loopLabel } from "@/lib/playbackSettings";
 import { recording, timingStatus, resolveRecording } from "@/lib/marchMap";
 import { MarchTiming, marchSteps } from "@/lib/MarchTiming";
@@ -1124,7 +1125,7 @@ export default function Home() {
     // GitHub/Vercel request. Only fetch a LIB here when timing metadata is
     // genuinely missing.
     const storedBeatMap = track.timing_map ?? [];
-    const needsRuntimeLIB = !isKnights && storedBeatMap.length === 0 && track.repeat_start_ms==null && track.repeat_end_ms==null && !track.repeat_mode;
+    const needsRuntimeLIB = !slowGrid(track) && !isKnights && storedBeatMap.length === 0 && track.repeat_start_ms==null && track.repeat_end_ms==null && !track.repeat_mode;
 
     const runtimeLIB = needsRuntimeLIB
       ? await loadWindowsTimingMap(sourceName)
@@ -1160,7 +1161,10 @@ export default function Home() {
 
     setStatus(`Sequence action: ${item.action.toUpperCase()}`);
 
-    if (runtimeBeatMap.length) {
+    const slow=slowGrid(track);
+    if(slow){
+      setSyncStatus("Slow March • "+slow[1].length+" counts • repeat from "+(runtimeRepeatStart/1000).toFixed(3)+"s");
+    } else if (runtimeBeatMap.length) {
       setSyncStatus(
         `Beat Sync: ACTIVE • ${
           isKnights
@@ -1195,6 +1199,7 @@ export default function Home() {
   }
 
   function handleNaturalEnd(index: number) {
+    if(pendingEndingRef.current)return;
     const item = sequence[index];
     if (!item) return;
 
@@ -1241,7 +1246,15 @@ export default function Home() {
     const position = playing ? engine.getMainPositionMs() : 0;
     let targets = [position+5,position+956];
     const fast = playing && selectedTrack && profileFor(selectedTrack)==="Fast March";
-    if (fast && selectedTrack) {
+    const slow=playing&&selectedTrack?slowGrid(selectedTrack):undefined;
+    if(slow){
+      const grid=slowTargets(slow,position,engine.getMainDurationMs(),files.length,engine.manualLoop());
+      if(!grid?.length){
+        setSyncStatus(grid?"No complete slow cue left":"Check recording • Slow March duration mismatch");
+        setButtonActive(buttonName,false);return;
+      }
+      targets=grid;
+    }else if (fast && selectedTrack) {
       const grid = leftSteps(selectedTrack.title, selectedTrack.source_name ?? "", position,
                              engine.getMainDurationMs(), files.length, engine.manualLoop(), beatMap[0]?.march ? marchSteps(beatMap[0].march) : undefined);
       if (!grid?.length) {
@@ -1272,7 +1285,7 @@ export default function Home() {
       setButtonActive(buttonName,false);
       return;
     }
-    setSyncStatus(playing ? `${fast ? "LEFT" : "Beat Sync"} • ${kind === "doubleDouble" ? "2x Double" : kind === "double" ? "Double" : "Single"} in ${((target-position)/1000).toFixed(2)}s` : "Cue played immediately");
+    setSyncStatus(playing ? `${fast ? "LEFT" : slow?"Slow LEFT":"Beat Sync"} • ${kind === "doubleDouble" ? "2x Double" : kind === "double" ? "Double" : "Single"} in ${((target-position)/1000).toFixed(2)}s` : "Cue played immediately");
 
     window.setTimeout(
       () => setButtonActive(buttonName, false),
@@ -1300,7 +1313,9 @@ export default function Home() {
     }
 
     const initialGeneration = endingGeneration.current;
-    if (engine) await engine.prepareCueAudio(selectedTrack && /^(new )?knights of st john$/.test(normalizeTrackName(selectedTrack.title))?"knights_ending_beat.wav":"Ending Beat.wav");
+    if(engine&&selectedTrack&&profileFor(selectedTrack)==="Slow March"){
+      await Promise.all(["Double Beat.wav","Single Beat.wav"].map(f=>engine.prepareCueAudio(f)));
+    }else if (engine) await engine.prepareCueAudio(selectedTrack && /^(new )?knights of st john$/.test(normalizeTrackName(selectedTrack.title))?"knights_ending_beat.wav":"Ending Beat.wav");
     if (initialGeneration !== endingGeneration.current) return;
 
     if (
@@ -1316,12 +1331,13 @@ export default function Home() {
     const usesSlowMarchEndingSpacing =
       profileFor(selectedTrack)==="Slow March";
 
+    const slow=slowGrid(selectedTrack);
     let beatMap = selectedTrack.timing_map ?? [];
-    if (!beatMap.length) {
+    if (!beatMap.length && !slow) {
       const legacy = await loadWindowsTimingMap(musicFileName(selectedTrack)).catch(()=>null);
       beatMap = legacy?.parsed.beatMap ?? [];
     }
-    if (!beatMap.length) {
+    if (!beatMap.length && !slow) {
       setStatus(
         "Beat map required • this track has no matching timing map, so Parade Suite cannot perform a beat-synchronised ending."
       );
@@ -1342,7 +1358,12 @@ export default function Home() {
     }
     const left=map?.[1];
     if(left) beatMap=endingGrid(beatMap,left,selectedTrack.title);
-    let target = nextPhraseBoundaryMs(beatMap, position, 500);
+    const ending=slow?slowEnding(slow,position,duration):undefined;
+    if(slow&&!ending?.length){
+      setSyncStatus(ending?"No slow LEFT remaining":"Check recording • Slow March duration mismatch");
+      setEndingAction(null);return;
+    }
+    let target = ending?.[0]??nextPhraseBoundaryMs(beatMap, position, 500);
     if (target === null) {
       target = left ? left.find(t=>t>=position+250)??null : nextQuantizedBeatMs(beatMap, position, 250);
     }
@@ -1355,7 +1376,7 @@ export default function Home() {
     if (usesSlowMarchEndingSpacing) {
       const timingRow = beatContextForPosition(beatMap, target);
       const fullInterval = Math.max(1, timingRow?.full_ms ?? 500);
-      const cueStart = Math.max(position, target - 45);
+      const cueStart = Math.max(position, target - 5);
       const delay = Math.max(0, cueStart - position);
       const requestIndex = selectedIndex;
       const generation = ++endingGeneration.current;
@@ -1372,18 +1393,20 @@ export default function Home() {
         } after final Single Beat`
       );
       setSyncStatus(
+        ending?`Slow ending • first LEFT ${(target/1000).toFixed(3)}s • 5 counts`:
         `Ending sync: Double groups ${fullInterval} ms apart • Single Beats every ${fullInterval} ms`
       );
 
       // Build the full ending into one sample-accurate WebAudio buffer.
       // This preserves the Windows LIB offsets without browser timer drift,
       // overlapping source scheduling, or cutting off a Double Beat at the next beat.
+      const offsets=ending?ending.map(t=>t-ending[0]):[0,1,2,3,4].map(i=>i*fullInterval);
       const scheduledEndingCues = [
         { filename: "Double Beat.wav", offsetMs: 0 },
-        { filename: "Double Beat.wav", offsetMs: fullInterval },
-        { filename: "Single Beat.wav", offsetMs: 2 * fullInterval },
-        { filename: "Single Beat.wav", offsetMs: 3 * fullInterval },
-        { filename: "Single Beat.wav", offsetMs: 4 * fullInterval },
+        { filename: "Double Beat.wav", offsetMs: offsets[1] },
+        { filename: "Single Beat.wav", offsetMs: offsets[2] },
+        { filename: "Single Beat.wav", offsetMs: offsets[3] },
+        { filename: "Single Beat.wav", offsetMs: offsets[4] },
       ];
 
       void engine
@@ -1403,11 +1426,7 @@ export default function Home() {
           }
         });
 
-      const singleOffsets = [
-        2 * fullInterval,
-        3 * fullInterval,
-        4 * fullInterval,
-      ];
+      const singleOffsets = offsets.slice(2);
 
       schedule(delay + singleOffsets[singleOffsets.length - 1] + 1100, () => {
         if (generation !== endingGeneration.current) return;
@@ -1711,7 +1730,7 @@ export default function Home() {
     return (
       <main className="access-shell">
         <div className="access-card">
-          <h1>Parade Suite <small>v1.5.2</small></h1>
+          <h1>Parade Suite <small>v1.5.3</small></h1>
           <p className="hint">Checking access…</p>
         </div>
       </main>
@@ -1722,7 +1741,7 @@ export default function Home() {
     return (
       <main className="access-shell">
         <form className="access-card" onSubmit={submitPasscode}>
-          <h1>Parade Suite <small>v1.5.2</small></h1>
+          <h1>Parade Suite <small>v1.5.3</small></h1>
           <p>Enter your 4-digit passcode</p>
 
           <input
@@ -1770,7 +1789,7 @@ export default function Home() {
               <circle cx="14" cy="14" r="14" fill="var(--accent)" />
               <path d="M6 13v3m4-7v11m4-14v16m4-12v9m4-7v4" stroke="var(--bg)" strokeWidth="2" strokeLinecap="round"/>
             </svg>
-            Parade Suite <small>v1.5.2</small>
+            Parade Suite <small>v1.5.3</small>
           </strong>
           <button onClick={() => void newParade()}>New</button>
           <button onClick={() => paradeFileInput.current?.click()}>Open</button>

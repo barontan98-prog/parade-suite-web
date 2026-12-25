@@ -40,7 +40,7 @@ assert.equal(loopFor(fixed).start,0);
 const reload=resolveRecording({...legacy,...cuePatch(fixed,fixed.timing_map,"Fast March")});
 assert.equal(loopFor(reload).start,0);
 assert.equal(loopFor(resolveRecording({...legacy,repeat_start_ms:2123})).start,2123);
-assert.equal(timingStatus({title:"Triumphant Spirit",category:"Inspection Tunes"}),"Missing timing");
+assert.equal(timingStatus({title:"Triumphant Spirit",category:"Inspection Tunes"}),"Slow March");
 for(const [a,b] of [["","4"],["-1","3"],["1","0"],["1","50"],["bad",""]]){
   assert.throws(()=>loopPatch("Custom Repeat",a,b,45000));
 }
