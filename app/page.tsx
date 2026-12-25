@@ -11,7 +11,8 @@ import {
 } from "@/lib/data";
 import {slowGrid, slowTargets, slowEnding} from "@/lib/slowTiming";
 import { profileFor, loopLabel } from "@/lib/playbackSettings";
-import { recording, timingStatus, resolveRecording } from "@/lib/marchMap";
+import { libraryEntry, libraryTrack, integrated, timingSource } from "@/lib/timingLibrary";
+import { recording, timingStatus } from "@/lib/marchMap";
 import { MarchTiming, marchSteps } from "@/lib/MarchTiming";
 import { TrackIcon } from "@/lib/TrackIcon";
 import { leftSteps } from "@/lib/leftSteps";
@@ -148,6 +149,11 @@ function displayMusicName(track: Track | null | undefined) {
   return filename.replace(/\.(wav|mp3|mp4|m4a|aac|flac|ogg)$/i, "");
 }
 
+function ControlIcon({kind}:{kind:"play"|"stop"|"add"}) {
+  const path=kind==="play"?"M3 1L13 7 3 13Z":kind==="stop"?"M2 2H12V12H2Z":"M1 6H10L6 2L7.5 0.5L14 7L7.5 13.5L6 12L10 8H1Z";
+  return <svg aria-hidden="true" width="12" height="12" viewBox="0 0 14 14" style={{verticalAlign:"-1px"}}><path fill="currentColor" d={path}/></svg>;
+}
+
 function formatTimeMs(value: number) {
   const totalSeconds = Math.max(0, Math.floor(value / 1000));
   const minutes = Math.floor(totalSeconds / 60);
@@ -168,6 +174,7 @@ function normalizedMusicFileName(value: string) {
 
 export default function Home() {
   const audio = useRef<AudioEngine | null>(null);
+  const activeMusic=useRef<Track|null>(null);
   const scheduledTimers = useRef<number[]>([]);
   const endingGeneration = useRef(0);
   const pendingEndingRef = useRef(false);
@@ -390,7 +397,7 @@ export default function Home() {
       .then((t) => {
         if (cancelled) return;
 
-        t=t.map(resolveRecording);
+        t=t.map(libraryTrack);
         setTracks(t);
 
         // Timing maps, green ticks and LIB-derived categories are refreshed in
@@ -615,7 +622,7 @@ export default function Home() {
     let nextIndex = 0;
 
     async function refreshOne(track: Track): Promise<Track> {
-      if (track.timing_map?.length || track.has_lib || track.repeat_start_ms!=null || track.repeat_mode || track.repeat_end_ms!=null) return track;
+      if (integrated(track) || track.timing_map?.length || track.has_lib || track.repeat_start_ms!=null || track.repeat_mode || track.repeat_end_ms!=null) return track;
       const sourceName = track.source_name || `${track.title}.wav`;
       const windowsMap = await loadWindowsTimingMap(sourceName);
       if (!windowsMap) return track;
@@ -647,7 +654,7 @@ export default function Home() {
       if (!changed) return { ...track, ...desired };
 
       try {
-        return await updateTrackTiming(track.id, desired);
+        return libraryTrack(await updateTrackTiming(track.id, desired));
       } catch (error) {
         console.error("Background LIB sync failed", error);
         return { ...track, ...desired };
@@ -967,15 +974,16 @@ export default function Home() {
           }
         );
 
-        const windowsMeta = await windowsMetadataForFile(file.name);
-        const windowsMap = await loadWindowsTimingMap(file.name);
+        const known=libraryEntry(file.name);
+        const windowsMeta = known?null:await windowsMetadataForFile(file.name);
+        const windowsMap = known?null:await loadWindowsTimingMap(file.name);
         const builtIn = windowsMap?.parsed;
 
         const track = await createTrack({
-          title: windowsMeta.record?.title || builtIn?.title || title,
+          title: windowsMeta?.record?.title || builtIn?.title || title,
           category:
             normalizeLIBCategory(builtIn?.category) ||
-            windowsMeta.category ||
+            known?.category || windowsMeta?.category ||
             guessCategory(file.name),
           file_url: publicUrl,
           source_name: file.name,
@@ -988,7 +996,7 @@ export default function Home() {
           lib_name: windowsMap?.libName ?? null,
         });
 
-        setTracks((old) => [...old, track]);
+        setTracks((old) => [...old, libraryTrack(track)]);
         successes.push(file.name);
         setUploadSuccesses([...successes]);
       } catch (error) {
@@ -1153,7 +1161,7 @@ export default function Home() {
       imported += 1;
     }
 
-    setTracks(updatedTracks);
+    setTracks(updatedTracks.map(libraryTrack));
     setStatus(
       `IMPORTED ${imported} LIB MAP(S) • ${matched} matched • ${unmatched} stored by filename`
     );
@@ -1242,7 +1250,7 @@ export default function Home() {
     // GitHub/Vercel request. Only fetch a LIB here when timing metadata is
     // genuinely missing.
     const storedBeatMap = track.timing_map ?? [];
-    const needsRuntimeLIB = !slowGrid(track) && !isKnights && storedBeatMap.length === 0 && track.repeat_start_ms==null && track.repeat_end_ms==null && !track.repeat_mode;
+    const needsRuntimeLIB = !integrated(track) && !slowGrid(track) && !isKnights && storedBeatMap.length === 0 && track.repeat_start_ms==null && track.repeat_end_ms==null && !track.repeat_mode;
 
     const runtimeLIB = needsRuntimeLIB
       ? await loadWindowsTimingMap(sourceName)
@@ -1267,7 +1275,10 @@ export default function Home() {
       ? track.repeat_mode
       : runtimeLIB?.parsed.repeatMode ?? track.repeat_mode ?? null;
 
+    activeMusic.current=track;
+    const expectedDuration=track.timing_map?.[0]?.march?.duration??integrated(track)?.duration;
     await audio.current?.playMain(track.file_url, {
+      expectedDuration,
       action: item.action,
       repeatStartMs: runtimeRepeatStart,
       repeatEndMs: runtimeRepeatEnd,
@@ -1278,6 +1289,11 @@ export default function Home() {
 
     setStatus(`Sequence action: ${item.action.toUpperCase()}`);
 
+    const playedDuration=audio.current?.getMainDurationMs();
+    if(expectedDuration && playedDuration && Math.abs(playedDuration-expectedDuration)>180){
+      setSyncStatus("Recording length differs • check Set Timing before using cues");
+      return;
+    }
     const slow=slowGrid(track);
     if(slow){
       setSyncStatus("Slow March • "+slow[1].length+" counts • repeat from "+(runtimeRepeatStart/1000).toFixed(3)+"s");
@@ -1286,7 +1302,7 @@ export default function Home() {
         `Beat Sync: ACTIVE • ${
           isKnights
             ? (track.lib_name || "Knights custom timing")
-            : (runtimeLIB?.libName || timingStatus(track))
+            : (runtimeLIB?.libName || timingSource(track) || timingStatus(track))
         } • ${runtimeBeatMap.length} timing markers • repeat from ${(runtimeRepeatStart / 1000).toFixed(2)}s`
       );
     } else {
@@ -1343,6 +1359,9 @@ export default function Home() {
     const engine = audio.current;
     if (!engine) return;
 
+    if(engine.isMainPlaying() && activeMusic.current?.id!==selectedTrack?.id){
+      setSyncStatus("Select the playing track to cue it");return;
+    }
     const buttonName =
       kind === "single"
         ? "singleCue"
@@ -1431,6 +1450,9 @@ export default function Home() {
       return;
     }
 
+    if(engine?.isMainPlaying() && activeMusic.current?.id!==selectedTrack?.id){
+      setSyncStatus("Select the playing track to end it");setEndingAction(null);return;
+    }
     const initialGeneration = endingGeneration.current;
     if(engine&&selectedTrack&&profileFor(selectedTrack)==="Slow March"){
       await Promise.all(["Double Beat.wav","Single Beat.wav"].map(f=>engine.prepareCueAudio(f)));
@@ -1470,7 +1492,8 @@ export default function Home() {
       && !normalizeTrackName(selectedTrack.title).includes("knights of st john");
     const map=fastEnding ? (beatMap[0]?.march ? marchSteps(beatMap[0].march) : recording(selectedTrack)) : null;
     const duration=engine.getMainDurationMs();
-    if(map && (!duration || Math.abs(map[0]-duration)>180)){
+    const expectedDuration=map?.[0]??beatMap[0]?.march?.duration??integrated(selectedTrack)?.duration;
+    if(expectedDuration && (!duration || Math.abs(expectedDuration-duration)>180)){
       setSyncStatus("Check recording • ending timing does not match duration");
       setEndingAction(null);
       return;
@@ -1859,7 +1882,7 @@ export default function Home() {
     return (
       <main className="access-shell">
         <div className="access-card">
-          <h1>Parade Suite <small>v1.5.5</small></h1>
+          <h1>Parade Suite <small>v1.5.6</small></h1>
           <p className="hint">Checking access…</p>
         </div>
       </main>
@@ -1870,7 +1893,7 @@ export default function Home() {
     return (
       <main className="access-shell">
         <form className="access-card" onSubmit={submitPasscode}>
-          <h1>Parade Suite <small>v1.5.5</small></h1>
+          <h1>Parade Suite <small>v1.5.6</small></h1>
           <p>Enter your 4-digit passcode</p>
 
           <input
@@ -1907,7 +1930,7 @@ export default function Home() {
     <main className="app-shell windows-parity">
       {calibrating && <MarchTiming track={calibrating} close={()=>setCalibrating(null)}
         save={async patch=>{
-          const updated=resolveRecording(await updateTrackTiming(calibrating.id,patch));
+          const updated=libraryTrack(await updateTrackTiming(calibrating.id,patch));
           setTracks(current=>current.map(t=>t.id===updated.id?updated:t));
           setStatus(("timing_map" in patch?"Cue timing":"Repeat settings")+" saved • "+updated.title);
         }}/>}
@@ -1918,7 +1941,7 @@ export default function Home() {
               <circle cx="14" cy="14" r="14" fill="var(--accent)" />
               <path d="M6 13v3m4-7v11m4-14v16m4-12v9m4-7v4" stroke="var(--bg)" strokeWidth="2" strokeLinecap="round"/>
             </svg>
-            Parade Suite <small>v1.5.5</small>
+            Parade Suite <small>v1.5.6</small>
           </strong>
           <button onClick={() => void newParade()}>New</button>
           <button onClick={() => paradeFileInput.current?.click()}>Open</button>
@@ -2067,7 +2090,7 @@ export default function Home() {
                     <span className="windows-library-copy">
                       <strong>{displayMusicName(track)}</strong>
                       <small>{track.category}{track.category!==profileFor(track)&&profileFor(track)!=="Standard"?" · "+profileFor(track):""}</small>
-                      {track.category!=="Interlude Music"&&<small className="loop-caption">{loopLabel(track)}</small>}
+                      {track.category!=="Interlude Music"&&<small className="loop-caption">{loopLabel(track)}{timingSource(track)?" · "+timingSource(track):""}</small>}
                     </span>
                     <span className="timing-label" data-warn={/Review|Missing/.test(timingStatus(track))}>
                       {timingStatus(track)}
@@ -2088,7 +2111,7 @@ export default function Home() {
                   Delete
                 </button>
                 <button onClick={() => void addSelectedLibraryTrack()}>
-                  Add to Parade →
+                  Add to Parade <ControlIcon kind="add"/>
                 </button>
               </div>
             </section>
@@ -2161,7 +2184,7 @@ export default function Home() {
             <legend>Preview</legend>
             <TrackIcon track={previewTrackId ? tracks.find(t => t.id === previewTrackId) : selectedLibraryTrack()} />
             <button onClick={() => void previewSelectedLibraryTrack()}>
-              ▶ Preview
+              <ControlIcon kind="play"/> Preview
             </button>
             <button
               onClick={() => {
@@ -2169,7 +2192,7 @@ export default function Home() {
                 setPreviewTrackId(null);
               }}
             >
-              ■ Stop
+              <ControlIcon kind="stop"/> Stop
             </button>
             <input
               type="range"
@@ -2318,8 +2341,8 @@ export default function Home() {
               </div>
 
               <div className="windows-transport">
-                <button onClick={playSelected}>▶ Play</button>
-                <button onClick={() => void stopSelected()}>■ Stop</button>
+                <button onClick={playSelected}><ControlIcon kind="play"/> Play</button>
+                <button onClick={() => void stopSelected()}><ControlIcon kind="stop"/> Stop</button>
               </div>
 
               <div className="windows-volume-row">
@@ -2358,8 +2381,8 @@ export default function Home() {
                 {failed&&<small role="alert">Next track unavailable. Check the playlist.</small>}
                 {generic&&queue.length!==currentMix.ids.length&&<small>Unavailable tracks skipped</small>}
                 {inter&&(!running||playingHere)&&<div className="mix-controls">
-                  <button disabled={running||stopping||!song} onClick={playSelected}>▶ Play</button>
-                  <button disabled={stopping} onClick={()=>void stopSelected()}>■ Stop</button>
+                  <button disabled={running||stopping||!song} onClick={playSelected}><ControlIcon kind="play"/> Play</button>
+                  <button disabled={stopping} onClick={()=>void stopSelected()}><ControlIcon kind="stop"/> Stop</button>
                   <button disabled={!running||stopping||!upcoming||switching} onClick={()=>void audio.current?.nextInterlude()}>Next Music</button>
                   <button disabled={stopping} onClick={()=>void stopInterlude("end")}>End Music</button>
                   <button disabled={!running||stopping} onClick={()=>void fadeSelected()}>Fade</button>
@@ -2435,8 +2458,8 @@ export default function Home() {
           </div>
 
           <div className="windows-transport">
-            <button onClick={playSelected}>▶ Play</button>
-            <button onClick={() => void stopSelected()}>■ Stop</button>
+            <button onClick={playSelected}><ControlIcon kind="play"/> Play</button>
+            <button onClick={() => void stopSelected()}><ControlIcon kind="stop"/> Stop</button>
           </div>
 
           <div className="windows-volume-row">

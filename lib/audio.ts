@@ -8,6 +8,7 @@ export type RepeatBeatRow = {
 };
 
 export type RepeatConfig = {
+  expectedDuration?: number;
   action: TrackAction;
   repeatStartMs: number;
   repeatEndMs?: number | null;
@@ -181,7 +182,15 @@ export class AudioEngine {
 
     this.bindMainEnded();
     await this.main.play();
-    if(id===this.playbackId)this.startRepeatMonitor();
+    if(id!==this.playbackId)return;
+    const duration=this.getMainDurationMs();
+    const end=repeatConfig.repeatEndMs??duration;
+    if(duration && ((repeatConfig.expectedDuration && Math.abs(duration-repeatConfig.expectedDuration)>180)
+        || repeatConfig.repeatStartMs<0 || repeatConfig.repeatStartMs>=end || end>duration+180)){
+      // Never jump into the middle of a different edit of this recording.
+      this.repeatConfig={...repeatConfig,repeatStartMs:0,repeatEndMs:null};
+    }
+    this.startRepeatMonitor();
   }
 
   stopMain() {

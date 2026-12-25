@@ -29,7 +29,7 @@
   border: 1px solid #3b4b64;
   border-radius: 12px;
 }
-.access-button { min-height: 50px; }
+.access-button { min-height: 44px; }
 .access-error {
   padding: 11px;
   color: #fecaca;
@@ -223,7 +223,7 @@ small,.hint,.empty { color:var(--muted); font-size:12px; font-weight:400; letter
 .windows-editor,.windows-manager { padding:0 var(--pad) 12px }
 .windows-title-row,.windows-manager-title { min-height:60px; display:flex; align-items:center; flex-wrap:wrap }
 .windows-title-row h1,.windows-manager-title { font-size:29px; font-weight:750; margin:0; letter-spacing:-1.2px }
-.windows-import-actions > *,.windows-library-buttons button,.windows-preview button,.windows-transport button { border-radius:24px; background:transparent; border-color:#ffffff55; padding:9px 20px }
+.windows-import-actions > *,.windows-library-buttons button,.windows-preview button,.windows-transport button { border-radius:24px; background:transparent; border-color:#ffffff55; padding:6px 12px }
 .windows-import-actions > *:hover { background:#ffffff14 }
 .windows-editor-main,.windows-manager-body,.windows-manager-left,.windows-manager-top,.windows-manager { display:grid; gap:var(--gap) }
 .windows-editor-main { grid-template-columns:minmax(300px,1fr) 2fr }
@@ -302,7 +302,6 @@ input[type=range]:hover { accent-color:var(--accent) }
   .windows-playlist button { grid-template-columns:17px 1fr; gap:5px }
   .playlist-action-text { grid-column:2; padding-left:38px }
   .windows-sequence-row,.windows-sequence-header { grid-template-columns:25px 1fr 106px 20% }
-  .windows-library-buttons button { padding-inline:12px }
   .windows-actions-box button,.windows-cues-box button { font-size:13px }
 }
 @media(max-width:960px), (max-width:1366px) and (pointer:coarse) {
@@ -341,9 +340,7 @@ input[type=range]:hover { accent-color:var(--accent) }
   .windows-preview { flex-wrap:wrap }
   .windows-preview span { max-width:100% }
   .windows-preview input { flex-basis:100% }
-  .windows-preview button,.windows-import-actions > * { padding:8px 11px }
   .windows-sequence-controls span { font-size:11px }
-  .windows-sequence-controls button { padding-inline:7px }
   .windows-volume-row label { flex-direction:column; gap:3px }
   .windows-now-playing legend,.counter { top:8px }
   .windows-manager-top .windows-playlist-box { height:167px }
@@ -374,7 +371,6 @@ input[type=range]:hover { accent-color:var(--accent) }
 .timing-fields input{display:block;width:100%;margin-top:4px;font-size:16px}
 .march-editor [role=alert]{color:#ffccad}
 .windows-library-buttons{flex-wrap:wrap;gap:6px}
-.windows-library-buttons button{padding-inline:11px}
 .windows-library-list .windows-library-item{grid-template-columns:34px minmax(0,1fr) auto;gap:8px}
 .timing-label{font-size:11px;line-height:1.3;color:#b9d6d1;max-width:80px;text-align:right}
 .timing-label[data-warn=true]{color:#ffc991}
@@ -391,7 +387,6 @@ input[type=range]:hover { accent-color:var(--accent) }
 /* Interlude editor and player */
 .mix {padding:0 var(--pad) 16px}
 .mix-heading,.mix-row,.mix-tools,.mix .windows-title-row {display:flex;align-items:center;gap:10px}
-.mix .windows-title-row {flex-wrap:wrap;padding:12px 0 18px}
 .mix-heading {justify-content:space-between;font-size:18px}
 .mix-heading button,.mix-row button {font-size:13px;white-space:nowrap}
 .mix-grid {display:grid;grid-template-columns:1fr 1fr;gap:var(--gap)}
@@ -404,7 +399,6 @@ input[type=range]:hover { accent-color:var(--accent) }
 .mix-row {padding:12px 4px;border-bottom:1px solid var(--line);font-size:14px}
 .mix-row:hover {background:#ffffff08}
 .mix-row>div,.mix-row>strong {flex:1;overflow-wrap:anywhere;min-width:0}
-.mix-row button {padding:8px 11px}
 .mix-tools {flex-wrap:wrap;gap:6px 14px;margin-top:5px}
 .mix-tools button,.mix-tools label {font-size:12px;background:none;border:none;padding:2px 0;cursor:pointer;position:relative}
 .mix-tools input {opacity:0;position:absolute;inset:0;width:100%;cursor:pointer}
@@ -421,7 +415,7 @@ input[type=range]:hover { accent-color:var(--accent) }
 .windows-interlude-column h3 {padding-top:7px;margin-top:2px}
 .interlude-playing-text {font-size:16px;margin:2px 0}
 .mix-controls {display:grid;grid-template-columns:1fr 1fr;gap:5px;width:100%}
-.mix-controls button,.mix-queue button {font-size:13px;padding:7px 4px}
+.mix-controls button,.mix-queue button {font-size:13px;padding:5px 4px}
 .mix-controls button:first-child,.mix-queue button[aria-current=true] {background:var(--accent);color:var(--bg)}
 .mix-queue {width:100%;height:90px;flex:auto;overflow:auto}
 .mix-queue button {display:block;text-align:left;width:100%;background:transparent;overflow-wrap:anywhere}
@@ -429,8 +423,6 @@ input[type=range]:hover { accent-color:var(--accent) }
   .mix-grid {grid-template-columns:minmax(0,1fr)}
   .mix-grid fieldset {height:55dvh;min-height:340px}
   .mix-row {gap:6px;font-size:13px}
-  .mix-row button {padding:8px}
-  .mix-tools button {padding:2px 0}
   .mix-row .record {width:34px}
   .windows-tabs {gap:12px}
   .windows-tabs button {font-size:13px}
@@ -446,19 +438,16 @@ input[type=range]:hover { accent-color:var(--accent) }
   .windows-interlude-column .record {width:8vh}
   .windows-interlude-column h3 {padding-top:3px;margin:0}
   .windows-interlude-column .live-value {font-size:15px}
-  .mix-controls button {padding:5px 2px}
   .mix-queue {height:58px}
   .interlude-playing-text {font-size:14px}
 }
 
 /* v1.5.5 */
 .windows-import-actions {gap:7px}
-.windows-import-actions > :is(.win-btn,button) {font:600 13px/1.3 "Segoe UI",system-ui,sans-serif;letter-spacing:0;padding:6px 12px;min-height:31px;display:inline-flex;align-items:center}
-.windows-manager-title button {margin-left:auto;font-size:13px;letter-spacing:0;padding:6px 12px}
+.windows-manager-title button {margin-left:auto}
 .blank-interlude {height:100%;background:var(--panel);border-radius:9px}
 .mix-picker,.mix-next {display:flex;align-items:center;gap:7px}
 .mix-picker select,.mix-picker strong,.mix-next span {flex:1}
-.mix-picker button,.mix-picker select {font-size:13px;padding:7px 10px}
 .mix-picker button[aria-pressed=true] {background:var(--accent);color:var(--bg)}
 .mix-row .mix-handle {padding:8px 3px;touch-action:none;cursor:grab;color:var(--muted);background:transparent}
 .mix-row.drop-target {box-shadow:inset 0 2px var(--accent);background:#808a9f25}
@@ -477,18 +466,107 @@ input[type=range]:hover { accent-color:var(--accent) }
 @media(max-width:960px){
   .windows-interlude-column:has(.blank-interlude){display:none}
   .mix-picker {gap:5px;flex-wrap:wrap}
-  .mix-picker button,.mix-picker select {padding:8px 6px;font-size:12px}
   .mix-grid fieldset {min-height:410px}
   .mix-picker select {min-width:110px}
   .mix-row[data-position] .record {display:none}
-  .mix-row[data-position] button {padding:8px 6px}
   .mix-row[data-position] strong small {display:block}
 }
 @media(max-width:600px){
-  .windows-import-actions > :is(.win-btn,button){font-size:12px;padding:6px 9px;min-height:34px}
 }
 @media(max-width:480px){
   .mix-row[data-position] {gap:4px}
-  .mix-row[data-position] .mix-handle {padding-inline:1px}
   .mix-row[data-position] strong {font-size:12px}
+}
+
+/* Shared button sizes. Keep track rows and navigation in their own layouts. */
+:root {
+  --tool-size:13px;
+  --tool-height:31px;
+  --tool-inset:12px;
+  --action-height:36px;
+  --play-height:42px;
+}
+:is(.windows-import-actions,.windows-menubar,.windows-manager-title,.mix-heading,.windows-sequence-controls,.mix-picker,.admin-user-actions,.panel-header) :is(button,.win-btn),
+.mix .sequence-add,.mix-row > button,.mix-row > .mix-handle {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  min-height:var(--tool-height);
+  padding:5px var(--tool-inset);
+  font:600 var(--tool-size)/1.3 "Segoe UI",system-ui,sans-serif;
+  letter-spacing:normal;
+  white-space:nowrap;
+}
+.windows-import-actions > :is(label,button),.mix .sequence-add {
+  border-radius:999px;
+}
+.windows-title-row .windows-import-actions {flex-wrap:wrap}
+.windows-menubar button {padding-inline:8px}
+.windows-tabs button {font-size:14px;line-height:1.3;min-height:38px}
+.mix-picker select,.windows-action-select {
+  font-size:var(--tool-size);
+  padding:4px 7px;
+  min-height:var(--tool-height);
+}
+.mix-picker button,.mix-row > button {padding-inline:9px}
+.mix-row[data-position] > button:not(.mix-handle) {
+  width:var(--tool-height);
+  flex:none;
+  padding:0;
+}
+.mix-row > button.mix-handle {padding-inline:3px;gap:3px}
+.mix-tools :is(label,button) {display:inline-flex;align-items:center;min-height:26px;line-height:1.3;font-weight:600}
+:is(.march-editor,.windows-preview,.windows-library-buttons,.admin-add-form) button {
+  padding:6px 10px;
+  font-size:13px;
+  line-height:1.3;
+  min-height:var(--action-height);
+}
+.windows-library-buttons button:last-child {flex:1 0 auto}
+.windows-preview button {min-width:82px}
+.admin-add-form input {padding-block:6px}
+:is(.windows-transport,.windows-actions-box,.windows-cues-box) button,.access-button {
+  min-height:var(--play-height);
+  font-size:14px;
+  line-height:1.25;
+  padding-block:7px;
+}
+.mix-controls button,.mix-queue button {
+  min-height:var(--tool-height);
+  font-size:13px;
+  line-height:1.25;
+  padding:5px 4px;
+}
+.mix-queue button {padding-inline:8px}
+@media(max-width:1100px) {
+  :is(.windows-transport,.windows-actions-box,.windows-cues-box) button {font-size:13px}
+  .mix-picker button {padding-inline:7px}
+  .windows-library-buttons button {padding-inline:7px}
+}
+@media(max-width:760px),(pointer:coarse) {
+  :root {--tool-height:36px;--action-height:40px;--play-height:44px}
+  .mix-tools :is(label,button) {min-height:34px}
+  .mix-controls button {min-height:40px}
+  .windows-tabs button {min-height:40px;font-size:13px}
+}
+@media(max-width:600px) {
+  :root {--tool-size:12px;--tool-height:34px;--tool-inset:9px}
+  .windows-menubar button,.mix-picker button {padding-inline:6px}
+  .windows-title-row,.mix .windows-title-row {gap:7px;padding:8px 0 12px}
+  .windows-title-row .windows-import-actions {gap:6px}
+  .windows-title-row .sequence-add {margin-left:0}
+  .windows-library-buttons button {font-size:12px}
+  .mix-row > button.mix-handle {padding-inline:1px}
+  .mix-heading,.mix-picker,.windows-sequence-controls {flex-wrap:wrap}
+  .windows-sequence-controls span:not(.spacer) {flex:1}
+  .mix-picker select {min-width:100px}
+  .mix-picker strong {flex-basis:110px;font-size:13px}
+  .windows-preview button {min-width:72px}
+  .march-editor {padding:15px}
+}
+@media(max-width:375px) {
+  .mix-picker select {flex-basis:100%}
+  .windows-tabs {gap:9px}
+  .windows-library-buttons {gap:4px}
+  .windows-library-buttons button {padding-inline:5px}
 }

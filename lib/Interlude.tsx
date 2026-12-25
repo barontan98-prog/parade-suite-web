@@ -109,7 +109,7 @@ export function InterludeEditor({mixes,choose,remove,library,mix,save,covers,ref
   }
   return <section className="mix">
     <div className="windows-title-row"><h1>Interlude Editor</h1>
-      <button className="primary" onClick={add}>+ Add to Parade Sequence</button></div>
+      <button className="primary sequence-add" onClick={add}>+ Add to Parade Sequence</button></div>
     <div className="mix-grid">
       <fieldset><legend>Interlude library</legend>
         <input type="search" placeholder="Search interlude music" value={search} onChange={e=>setSearch(e.target.value)}/>
