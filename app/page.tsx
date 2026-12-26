@@ -1,6 +1,7 @@
 "use client";
 
 import { InterludeEditor, placeholder, cleanMix, Disc, type Mix } from "@/lib/Interlude";
+import {About,Guidebook,examples,sampleSequence,sampleMix,type Chapter,version} from "@/lib/Guidebook";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   createTrack,
@@ -173,6 +174,12 @@ function normalizedMusicFileName(value: string) {
 }
 
 export default function Home() {
+  return <Workspace/>;
+}
+
+function Workspace({demo}:{demo?:Chapter}) {
+  const [help,setHelp]=useState<"about"|"guide"|null>(null);
+  const [previewPosition,setPreviewPosition]=useState(0);
   const audio = useRef<AudioEngine | null>(null);
   const activeMusic=useRef<Track|null>(null);
   const scheduledTimers = useRef<number[]>([]);
@@ -181,18 +188,18 @@ export default function Home() {
   const paradeFileInput = useRef<HTMLInputElement | null>(null);
   const libFileInput = useRef<HTMLInputElement | null>(null);
 
-  const [tab, setTab] = useState<"editor" | "mix" | "manager">("editor");
+  const [tab, setTab] = useState<"editor" | "mix" | "manager">(demo==="interlude"?"manager":demo??"editor");
   const [calibrating, setCalibrating] = useState<Track|null>(null);
-  const [tracks, setTracks] = useState<Track[]>([]);
-  const [sequence, setSequence] = useState<SequenceItem[]>([]);
+  const [tracks, setTracks] = useState<Track[]>(demo?examples:[]);
+  const [sequence, setSequence] = useState<SequenceItem[]>(demo?sampleSequence:[]);
   const [profileFilter,setProfileFilter]=useState("");
   const [timingFilter,setTimingFilter]=useState("");
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("All Categories");
-  const [selectedLibraryId, setSelectedLibraryId] = useState<string | null>(null);
+  const [selectedLibraryId, setSelectedLibraryId] = useState<string | null>(demo?"guard":null);
   const [mainPositionMs, setMainPositionMs] = useState(0);
   const [mainDurationMs, setMainDurationMs] = useState(0);
-  const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
+  const [selectedIndex, setSelectedIndex] = useState<number | null>(demo?(demo==="interlude"?2:0):null);
   const [status, setStatus] = useState("");
   const [syncStatus, setSyncStatus] = useState("Beat Sync: waiting for track");
 
@@ -221,8 +228,8 @@ export default function Home() {
     return `${base}${activeButtons.has(name) ? " action-active" : ""}`;
   }
 
-  const [authChecked, setAuthChecked] = useState(false);
-  const [accessUser, setAccessUser] = useState<AccessUser | null>(null);
+  const [authChecked, setAuthChecked] = useState(!!demo);
+  const [accessUser, setAccessUser] = useState<AccessUser | null>(demo?{id:"guide",name:"Demo",role:"admin"}:null);
 
   // Parade Sequences are private per logged-in user.
   // Music Library / audio / LIB timing maps remain shared.
@@ -295,7 +302,7 @@ export default function Home() {
   const [loginMessage, setLoginMessage] = useState("");
   const [loginBusy, setLoginBusy] = useState(false);
 
-  const [mixes,setMixes]=useState<Mix[]>([cleanMix()]);
+  const [mixes,setMixes]=useState<Mix[]>([demo?sampleMix:cleanMix()]);
   const [chosen,setChosen]=useState("default");
   const mix=mixes.find(m=>m.id===chosen)??mixes[0];
   const singlePass=useRef(false);
@@ -342,6 +349,7 @@ export default function Home() {
     setTab("editor");
   }
   useEffect(()=>{
+    if(demo)return;
     if(!accessUser)return;
     try{
       const data=JSON.parse(localStorage.getItem("parade-mix:"+accessUser.id)||"{}");
@@ -365,6 +373,7 @@ export default function Home() {
   const [previewTrackId, setPreviewTrackId] = useState<string | null>(null);
 
   useEffect(() => {
+    if(demo)return;
     audio.current = new AudioEngine();
     audio.current.setMusicVolume(0.8);
     audio.current.setCueVolume(1.0);
@@ -387,6 +396,7 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
+    if(demo)return;
     if (!accessUser) return;
 
     let cancelled = false;
@@ -439,7 +449,9 @@ export default function Home() {
   }, [musicVolume]);
 
   useEffect(() => {
+    if(demo)return;
     const timer = window.setInterval(() => {
+      setPreviewPosition(audio.current?.previewProgress()??0);
       const state=audio.current?.interludeState();
       if(singlePass.current&&state?.ended){
         singlePass.current=false;
@@ -1882,7 +1894,7 @@ export default function Home() {
     return (
       <main className="access-shell">
         <div className="access-card">
-          <h1>Parade Suite <small>v1.5.6</small></h1>
+          <h1>Parade Suite <small>{version}</small></h1>
           <p className="hint">Checking access…</p>
         </div>
       </main>
@@ -1893,7 +1905,7 @@ export default function Home() {
     return (
       <main className="access-shell">
         <form className="access-card" onSubmit={submitPasscode}>
-          <h1>Parade Suite <small>v1.5.6</small></h1>
+          <h1>Parade Suite <small>{version}</small></h1>
           <p>Enter your 4-digit passcode</p>
 
           <input
@@ -1934,6 +1946,10 @@ export default function Home() {
           setTracks(current=>current.map(t=>t.id===updated.id?updated:t));
           setStatus(("timing_map" in patch?"Cue timing":"Repeat settings")+" saved • "+updated.title);
         }}/>}
+      {help==="guide"&&!demo&&<Guidebook start={tab==="manager"&&inter?"interlude":tab}
+        close={()=>setHelp(null)} render={chapter=><Workspace key={chapter} demo={chapter}/>}/>}
+      {help==="about"&&<About close={()=>setHelp(null)} open={()=>setHelp("guide")}/>}
+      {!demo&&<>
       <header className="windows-menubar">
         <div className="windows-file-actions">
           <strong className="suite-brand">
@@ -1941,11 +1957,13 @@ export default function Home() {
               <circle cx="14" cy="14" r="14" fill="var(--accent)" />
               <path d="M6 13v3m4-7v11m4-14v16m4-12v9m4-7v4" stroke="var(--bg)" strokeWidth="2" strokeLinecap="round"/>
             </svg>
-            Parade Suite <small>v1.5.6</small>
+            Parade Suite <small>{version}</small>
           </strong>
           <button onClick={() => void newParade()}>New</button>
           <button onClick={() => paradeFileInput.current?.click()}>Open</button>
           <button onClick={saveParadeSequence}>Save</button>
+          <button onClick={()=>setHelp("about")}>About</button>
+          <button onClick={()=>setHelp("guide")}>Guidebook</button>
         </div>
 
         <div className="web-account-actions">
@@ -1996,6 +2014,7 @@ export default function Home() {
           Manager
         </button>
       </nav>
+      </>}
 
       {tab === "editor" ? (
         <section className="windows-editor">
@@ -2194,13 +2213,7 @@ export default function Home() {
             >
               <ControlIcon kind="stop"/> Stop
             </button>
-            <input
-              type="range"
-              min="0"
-              max="1000"
-              value={previewTrackId ? 1 : 0}
-              readOnly
-            />
+            <progress aria-label="Preview progress" max={1000} value={previewTrackId?previewPosition:0}/>
             <span>
               {displayMusicName(previewTrackId ? tracks.find(t => t.id === previewTrackId) : selectedLibraryTrack())}
             </span>

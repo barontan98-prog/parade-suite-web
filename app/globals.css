@@ -570,3 +570,70 @@ input[type=range]:hover { accent-color:var(--accent) }
   .windows-library-buttons {gap:4px}
   .windows-library-buttons button {padding-inline:5px}
 }
+
+/* Shared action colours and toolbar */
+.windows-file-actions {flex-wrap:wrap}
+.windows-preview progress {flex:1;height:8px;accent-color:var(--accent)}
+:is(.windows-parity,.guide-key) .action-repeat {color:#a1e6b6}
+:is(.windows-parity,.guide-key) .action-end {color:#ffb4aa}
+:is(.windows-parity,.guide-key) .action-interlude {color:#9fd8ff}
+@media(max-width:760px) {
+  .windows-file-actions {gap:3px}
+  .windows-file-actions .suite-brand,.windows-preview progress {flex-basis:100%}
+  .windows-file-actions button {padding-inline:5px;font-size:13px}
+}
+
+/* Guide examples reuse the live workspace at a reduced scale. */
+body:has(:is(.guide,.suite-about)[open]) {overflow:hidden}
+.guide,.suite-about {
+  color:var(--text);background:var(--bg);border:1px solid var(--line);
+  border-radius:16px;margin:auto;box-shadow:0 20px 60px #0008;
+}
+.guide::backdrop,.suite-about::backdrop {background:#01080bd9}
+.suite-about {width:min(380px,92vw);padding:24px;background:var(--panel)}
+.suite-about .guide-close {float:right}
+.guide {padding:0;width:97vw;max-width:97vw;height:94dvh;max-height:94dvh;overflow:hidden}
+.guide[open] {display:grid;grid-template-rows:auto minmax(0,1fr)}
+.guide > header,.guide nav,.guide-footer > div,.guide-key {display:flex;align-items:center;gap:8px}
+.guide > header {padding:10px 16px;border-bottom:1px solid var(--line);justify-content:space-between}
+.guide h2,.suite-about h2 {margin:0;font-size:20px;letter-spacing:-.6px}
+.guide nav button,.guide-footer button,.suite-about button.primary {font-size:13px;padding:7px 12px;border-radius:20px}
+.guide nav [aria-pressed=true] {color:var(--bg);background:var(--text)}
+button.guide-close {background:transparent;font-size:24px;padding:0;width:36px;height:36px;line-height:1}
+.guide-layout {display:grid;grid-template-columns:minmax(0,1fr) clamp(250px,22vw,330px);min-height:0}
+.guide-scroll {overflow:auto;overscroll-behavior:contain}
+.guide-scene {position:relative}
+.guide-example {zoom:.8}
+.guide-area {position:absolute;border:0;background:transparent;padding:0;min-height:0;cursor:help}
+.guide-area:active {transform:none}
+.guide-area:hover,.guide-area[aria-pressed=true] {background:transparent;box-shadow:inset 0 0 0 2px var(--accent)}
+.guide-area:hover {box-shadow:inset 0 0 0 2px var(--text)}
+.guide-card {margin:16px 14px 16px 0;align-self:start;max-height:calc(100% - 32px);overflow:auto;
+  padding:18px;background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 24px #0004}
+.guide-copy h3 {font-size:20px;line-height:1.2;letter-spacing:-.5px;margin:10px 0}
+.guide-copy p,.suite-about p {line-height:1.55;margin:0 0 16px}
+.suite-about p {margin-top:14px}
+.guide-key {margin-bottom:12px;font-weight:600;font-size:13px}
+.guide-footer {padding-top:12px;border-top:1px solid var(--line)}
+.guide-footer > div {margin-top:12px}
+.guide-footer button {flex:1}
+@media(max-width:1000px),(max-width:1366px) and (pointer:coarse) {
+  .guide {width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border-radius:0}
+  .guide-layout {grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) auto}
+  .guide-example {zoom:1}
+  .guide-card {margin:0;max-height:40dvh;border-radius:12px 12px 0 0;padding:10px 14px}
+  .guide-copy h3 {font-size:17px;margin:3px 0}
+  .guide-copy p {font-size:13px;margin-bottom:8px;line-height:1.4}
+  .guide-footer {display:flex;align-items:center;gap:12px;padding-top:6px}
+  .guide-footer > div {margin:0;flex:none}
+}
+@media(max-width:760px) {
+  .guide > header {flex-wrap:wrap;gap:4px;padding:4px 10px 8px}
+  .guide nav {order:3;width:100%;display:grid;grid-template-columns:1fr 1fr;gap:4px}
+  .guide nav button {font-size:12px;padding:5px 2px}
+  .guide-example .windows-editor-main > section {height:auto;min-height:370px}
+}
+@media(max-height:510px) {
+  .guide-card {max-height:45dvh}
+  .guide-footer small {display:none}
+}

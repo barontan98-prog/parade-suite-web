@@ -530,6 +530,11 @@ export class AudioEngine {
     try { this.preview.currentTime = 0; } catch {}
   }
 
+  previewProgress(){
+    const {duration,currentTime}=this.preview;
+    return Number.isFinite(duration) && duration>0 ? Math.round(1000*currentTime/duration) : 0;
+  }
+
   isPreviewPlaying(): boolean {
     return !this.preview.paused && !this.preview.ended;
   }

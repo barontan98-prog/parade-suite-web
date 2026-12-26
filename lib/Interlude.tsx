@@ -18,7 +18,8 @@ function duration(sec:number) {
 function useLengths(tracks:Track[]){
   const [,render]=useState(0);
   useEffect(()=>{
-    const pending=tracks.filter(t=>!lengths.has(t.file_url));
+    const pending=tracks.filter(t=>t.file_url&&!lengths.has(t.file_url));
+    if(!pending.length)return;
     const workers=Array.from({length:3},()=>new Audio());
     const cleanup=workers.map(a=>{
       let timer=0;
