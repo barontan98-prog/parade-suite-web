@@ -1,6 +1,7 @@
 "use client";
 
 import { InterludeEditor, placeholder, cleanMix, Disc, type Mix } from "@/lib/Interlude";
+import {Readiness,Steps,fastMap} from "@/lib/Readiness";
 import {About,Guidebook,examples,sampleSequence,sampleMix,type Chapter,version} from "@/lib/Guidebook";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -209,6 +210,13 @@ function Workspace({demo}:{demo?:Chapter}) {
   const [musicVolume, setMusicVolume] = useState(80);
   const [cueVolume, setCueVolume] = useState(100);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [checking,setChecking]=useState(false);
+  const [rehearsal,setRehearsal]=useState(false);
+  const [notice,setNotice]=useState("");
+  const [cueAt,setCueAt]=useState(0);
+  const manualUntil=useRef(0);
+  const preparing=useRef(false);
+  const manualLoading=useRef<number|null>(null);
   const [endingQueued, setEndingQueued] = useState(false);
   const [endingAction, setEndingAction] = useState<"end" | "next" | null>(null);
   const [activeButtons, setActiveButtons] = useState<Set<string>>(
@@ -917,6 +925,18 @@ function Workspace({demo}:{demo?:Chapter}) {
     ? lookup(nextItem.track_id) ?? null
     : null;
 
+  const canRehearse=selectedTrack&&profileFor(selectedTrack)==="Fast March"&&!inter;
+  const practice=!!canRehearse&&rehearsal;
+  useEffect(()=>{
+    if(!canRehearse)setRehearsal(false);
+  },[canRehearse]);
+  useEffect(()=>{
+    if(demo||!accessUser||tab!=="manager")return;
+    const engine=audio.current;
+    engine?.primeMain(nextItem?.action!=="Interlude"?nextTrack?.file_url:undefined);
+    return ()=>engine?.primeMain();
+  },[demo,tab,accessUser,nextTrack?.file_url,nextItem?.action]);
+
   // Keep Now Playing clean: show only the sequence action itself.
   const currentActionLabel = selected ? selected.action : "";
   const currentActionClass =
@@ -1232,7 +1252,23 @@ function Workspace({demo}:{demo?:Chapter}) {
     setSelectedIndex(to);
   }
 
-  async function playIndex(index: number) {
+  function resetCueDisplay(){
+    manualLoading.current=null;
+    manualUntil.current=0;
+    setCueAt(0);
+    setActiveButtons(old=>new Set([...old].filter(k=>!k.endsWith("Cue"))));
+  }
+  async function playIndex(index:number){
+    setNotice("");
+    try{await startRow(index)}
+    catch{
+      if(!audio.current?.isMainPlaying()){
+        setNotice("Unable to start audio. Check the recording and press Play to retry.");
+        setSyncStatus("Audio unavailable");
+      }
+    }
+  }
+  async function startRow(index: number) {
     const item = sequence[index];
     const track = item ? lookup(item.track_id) : null;
     if (!item || !track) return;
@@ -1245,7 +1281,9 @@ function Workspace({demo}:{demo?:Chapter}) {
     }
 
     clearScheduledTimers();
-    endingGeneration.current += 1;
+    resetCueDisplay();
+    pendingEndingRef.current=false;
+    const playback=++endingGeneration.current;
     audio.current?.cancelEndingCue();
     setEndingQueued(false);
     setEndingAction(null);
@@ -1268,6 +1306,7 @@ function Workspace({demo}:{demo?:Chapter}) {
       ? await loadWindowsTimingMap(sourceName)
       : null;
 
+    if(playback!==endingGeneration.current)return;
     const runtimeBeatMap =
       storedBeatMap.length
         ? storedBeatMap
@@ -1296,8 +1335,12 @@ function Workspace({demo}:{demo?:Chapter}) {
       repeatEndMs: runtimeRepeatEnd,
       repeatMode: runtimeRepeatMode,
       beatMap: runtimeBeatMap,
-      onNaturalEnd: () => handleNaturalEnd(index),
+      onNaturalEnd: () => {
+        if(practice&&!pendingEndingRef.current){audio.current?.stopMain();return}
+        handleNaturalEnd(index);
+      },
     });
+    if(playback!==endingGeneration.current)return;
 
     setStatus(`Sequence action: ${item.action.toUpperCase()}`);
 
@@ -1323,7 +1366,7 @@ function Workspace({demo}:{demo?:Chapter}) {
   }
 
   async function playSelected() {
-    if(stopping || (inter && audio.current?.isInterludePlaying()))return;
+    if(endingQueued||stopping || (inter && audio.current?.isInterludePlaying()))return;
     audio.current?.stopPreview();setPreviewTrackId(null);
 
     try {
@@ -1341,7 +1384,7 @@ function Workspace({demo}:{demo?:Chapter}) {
       void audio.current?.prepareCueAudio();
       await playIndex(selectedIndex);
     } catch (error) {
-      throw error;
+      setNotice("Playback failed. Press Play to retry.");
     }
   }
 
@@ -1351,6 +1394,7 @@ function Workspace({demo}:{demo?:Chapter}) {
     if (!item) return;
 
     if (item.action === "End") {
+      resetCueDisplay();
       audio.current?.stopMain();
 
       if (index + 1 < sequence.length) {
@@ -1374,6 +1418,13 @@ function Workspace({demo}:{demo?:Chapter}) {
     if(engine.isMainPlaying() && activeMusic.current?.id!==selectedTrack?.id){
       setSyncStatus("Select the playing track to cue it");return;
     }
+    const quick=!!selectedTrack&&profileFor(selectedTrack)==="Fast March";
+    if(quick&&(pendingEndingRef.current||preparing.current||manualLoading.current!==null||performance.now()<manualUntil.current))return;
+    if(quick){
+      setNotice("");
+      manualLoading.current=endingGeneration.current;
+    }
+    if(quick)manualUntil.current=performance.now()+220;
     const buttonName =
       kind === "single"
         ? "singleCue"
@@ -1383,7 +1434,9 @@ function Workspace({demo}:{demo?:Chapter}) {
     setButtonActive(buttonName, true);
 
     const requestGeneration = endingGeneration.current;
-    await engine.prepareCueAudio(kind==="single"?"Single Beat.wav":kind==="double"?"Double Beat.wav":"2x Double Beat.wav");
+    try{await engine.prepareCueAudio(kind==="single"?"Single Beat.wav":kind==="double"?"Double Beat.wav":"2x Double Beat.wav")}
+    catch{setButtonActive(buttonName,false);setNotice("Cue unavailable. Run Audio check and retry.");return}
+    finally{if(quick&&manualLoading.current===requestGeneration)manualLoading.current=null}
     if (requestGeneration !== endingGeneration.current) {
       setButtonActive(buttonName, false);
       return;
@@ -1422,6 +1475,10 @@ function Workspace({demo}:{demo?:Chapter}) {
       }
     }
     const target = targets[0];
+    if(quick&&playing){
+      manualUntil.current=performance.now()+targets[files.length-1]-position+60;
+      setCueAt(manualUntil.current);
+    }
     const lastCueDelay = targets[files.length-1]-position-5;
     // The two parts retain the original intra-pair spacing and 5 ms of pre-roll.
     await Promise.all(files.map(async (file,i)=>{
@@ -1435,6 +1492,18 @@ function Workspace({demo}:{demo?:Chapter}) {
       setButtonActive(buttonName,false);
       return;
     }
+    if(quick&&playing){
+      const until=manualUntil.current;
+      setSyncStatus((kind==="single"?"Single Beat":kind==="double"?"Double Beat":"2x Double Beat")+" queued");
+      schedule(Math.max(0,until-performance.now()),()=>{
+        if(manualUntil.current===until){
+          setCueAt(0);
+          setSyncStatus("LEFT sync active");
+        }
+        setButtonActive(buttonName,false);
+      });
+      return;
+    }
     setSyncStatus(playing ? `${fast ? "LEFT" : slow?"Slow LEFT":"Beat Sync"} • ${kind === "doubleDouble" ? "2x Double" : kind === "double" ? "Double" : "Single"} in ${((target-position)/1000).toFixed(2)}s` : "Cue played immediately");
 
     window.setTimeout(
@@ -1444,6 +1513,15 @@ function Workspace({demo}:{demo?:Chapter}) {
   }
 
   async function requestMusicalEnding(action: "end" | "next") {
+    if(!selectedTrack||profileFor(selectedTrack)!=="Fast March")return queueEnding(action);
+    if(preparing.current||pendingEndingRef.current)return;
+    if(manualLoading.current!==null||performance.now()<manualUntil.current){setNotice("Drum cue pending. Press again after the beat.");return}
+    setNotice("");
+    preparing.current=true;
+    try{await queueEnding(action)}finally{preparing.current=false}
+  }
+
+  async function queueEnding(action:"end"|"next"){
     const actionButtonName = action === "end" ? "end" : "nextSong";
     setEndingAction(action);
     const engine = audio.current;
@@ -1491,6 +1569,7 @@ function Workspace({demo}:{demo?:Chapter}) {
       beatMap = legacy?.parsed.beatMap ?? [];
     }
     if (!beatMap.length && !slow) {
+      setSyncStatus("No ending map available");
       setStatus(
         "Beat map required • this track has no matching timing map, so Parade Suite cannot perform a beat-synchronised ending."
       );
@@ -1658,6 +1737,7 @@ function Workspace({demo}:{demo?:Chapter}) {
         setEndingQueued(false);
         setEndingAction(null);
   
+        if(practice){setSyncStatus("Rehearsal complete • press Play to repeat");return}
         if (action === "next" && requestIndex + 1 < sequence.length) {
           setStatus("CURRENT SONG ENDED • starting next track");
           schedule(220, () => void playIndex(requestIndex + 1));
@@ -1698,6 +1778,7 @@ function Workspace({demo}:{demo?:Chapter}) {
   }
 
   function cancelEnding() {
+    resetCueDisplay();
     endingGeneration.current += 1;
     pendingEndingRef.current = false;
     clearScheduledTimers();
@@ -1717,6 +1798,8 @@ function Workspace({demo}:{demo?:Chapter}) {
     }
 
     cancelEnding();
+    setNotice("");
+    setSyncStatus("Beat Sync: waiting for track");
     audio.current?.stopMain();
     setStatus("STOPPED");
   }
@@ -1752,6 +1835,9 @@ function Workspace({demo}:{demo?:Chapter}) {
       selectedTrack !== null &&
       ["Fanfares", "Inspection Tunes"].includes(selectedTrack.category);
 
+    resetCueDisplay();
+    pendingEndingRef.current=false;
+    setEndingAction(null);
     clearScheduledTimers();
     endingGeneration.current += 1;
     audio.current?.cancelEndingCue();
@@ -2224,7 +2310,22 @@ function Workspace({demo}:{demo?:Chapter}) {
           locked={running||stopping||!!audio.current?.isMainPlaying()} admin={accessUser.role==="admin"}
           mixes={mixes} choose={saveMix} remove={removeMix} save={saveMix} preview={previewMusic} add={addMix}/> :
         <section className="windows-manager">
-          <div className="windows-manager-title">Parade Manager                {running&&!playingHere&&<button disabled={stopping} onClick={async()=>{
+          <div className="windows-manager-title">Parade Manager
+            {!demo&&<div className="ready-tools">
+              {endingQueued&&<strong role="status">{endingAction==="next"?"Next Song":"End Song"} queued</strong>}
+              {canRehearse&&<button aria-pressed={practice} disabled={!!audio.current?.isMainPlaying()||endingQueued||running}
+                title="Play cues at normal volume and stay on this row after the ending"
+                onClick={()=>setRehearsal(!practice)}>{practice?"Rehearsal · stay on row":"Rehearsal"}</button>}
+              <button disabled={running||!!audio.current?.isMainPlaying()||endingQueued} onClick={()=>{void audio.current?.unlockCueAudio();setChecking(true)}}>Audio check</button>
+              {checking&&audio.current&&<Readiness engine={audio.current} close={()=>setChecking(false)}
+                tracks={sequence.flatMap(row=>{
+                  if(row.track_id!==placeholder.id)return [lookup(row.track_id)];
+                  const ids=bound(row).ids;
+                  return ids.length?ids.map(id=>library.find(t=>t.id===id)):[undefined];
+                })}/>}
+            </div>}
+            {notice&&<small role="alert" onClick={()=>setNotice("")}>{notice}</small>}
+            {running&&!playingHere&&<button disabled={stopping} onClick={async()=>{
                   if(sequence.some(row=>row.id===activeRow)){
                     setSelectedIndex(sequence.findIndex(row=>row.id===activeRow));return;
                   }
@@ -2290,24 +2391,26 @@ function Workspace({demo}:{demo?:Chapter}) {
                   <legend>Drum Cues</legend>
                   <button
                     className={activeButtons.has("singleCue") ? "action-active" : ""}
-                    onClick={() => scheduleManualCue("single")}
+                    disabled={!!canRehearse&&(endingQueued||!!cueAt)} onClick={() => scheduleManualCue("single")}
                   >
                     Single Beat
                   </button>
                   <button
                     className={activeButtons.has("doubleCue") ? "action-active" : ""}
-                    onClick={() => scheduleManualCue("double")}
+                    disabled={!!canRehearse&&(endingQueued||!!cueAt)} onClick={() => scheduleManualCue("double")}
                   >
                     Double Beat
                   </button>
                   <button
                     className={activeButtons.has("doubleDoubleCue") ? "action-active" : ""}
-                    onClick={() => scheduleManualCue("doubleDouble")}
+                    disabled={!!canRehearse&&(endingQueued||!!cueAt)} onClick={() => scheduleManualCue("doubleDouble")}
                   >
                     2x Double Beat
                   </button>
                   <div className="windows-sync">
+                    {canRehearse&&audio.current&&activeMusic.current?.id===selectedTrack?.id&&selectedTrack&&<Steps track={selectedTrack} engine={audio.current}/>}
                     {syncStatus}
+                    {cueAt>0&&<span> · {Math.max(0,(cueAt-performance.now()-60)/1000).toFixed(1)} s</span>}
                   </div>
                 </fieldset>
               </div>
@@ -2346,6 +2449,7 @@ function Workspace({demo}:{demo?:Chapter}) {
                   value={Math.min(mainPositionMs, Math.max(1, mainDurationMs))}
                   onChange={(e) => {
                     const value = Number(e.target.value);
+                    if(endingQueued||cueAt)return;
                     if(running && !audio.current?.isMainPlaying()) audio.current?.seekInterlude(value);else audio.current?.seekMain(value);
                     setMainPositionMs(value);
                   }}
@@ -2463,7 +2567,8 @@ function Workspace({demo}:{demo?:Chapter}) {
               value={Math.min(mainPositionMs, Math.max(1, mainDurationMs))}
               onChange={(e) => {
                 const value = Number(e.target.value);
-                if(running && !audio.current?.isMainPlaying()) audio.current?.seekInterlude(value);else audio.current?.seekMain(value);
+                if(endingQueued||cueAt)return;
+                    if(running && !audio.current?.isMainPlaying()) audio.current?.seekInterlude(value);else audio.current?.seekMain(value);
                 setMainPositionMs(value);
               }}
             />

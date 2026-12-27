@@ -157,6 +157,29 @@ export class AudioEngine {
     this.repeatSuppressed = value;
   }
 
+  private upcoming?:HTMLAudioElement;
+  primeMain(url?:string){
+    if(this.upcoming?.getAttribute("src")===url&&!this.upcoming?.error)return;
+    if(this.upcoming){
+      this.upcoming.removeAttribute("src");
+      this.upcoming.load();
+      this.upcoming=undefined;
+    }
+    if(url){
+      this.upcoming=new Audio();
+      this.upcoming.preload="auto";
+      this.upcoming.src=url;
+    }
+  }
+
+  async checkCues(){
+    const files=["Single Beat.wav","Double Beat.wav","2x Double Beat.wav#1","2x Double Beat.wav#2","Ending Beat.wav","knights_ending_beat.wav"];
+    const results=await Promise.all(files.map(async f=>{
+      try{return await this.loadCueBuffer(f)}catch{return null}
+    }));
+    return files.filter((_,i)=>!results[i]).concat(this.cueContext?.state==="running"?[]:["audio output"]);
+  }
+
   private playbackId=0;
   async playMain(url: string, repeatConfig: RepeatConfig, initialMs=0) {
     this.stopMain();
@@ -166,7 +189,11 @@ export class AudioEngine {
     this.repeatSuppressed = false;
     this.mainUrl = url;
 
-    this.main.src = url;
+    if(this.upcoming?.getAttribute("src")===url&&!this.upcoming.error){
+      this.main.onended=null;
+      this.main=this.upcoming;
+      this.upcoming=undefined;
+    }else this.main.src = url;
     this.main.currentTime = initialMs/1000;
     this.main.loop = false;
     this.main.volume = this.musicVolume;
@@ -181,7 +208,12 @@ export class AudioEngine {
     this.repeatPlayer.volume = 0;
 
     this.bindMainEnded();
-    await this.main.play();
+    try{await this.main.play()}catch(error){
+      if(id!==this.playbackId)return;
+      if(!this.main.error)throw error;
+      this.main.load();
+      await this.main.play();
+    }
     if(id!==this.playbackId)return;
     const duration=this.getMainDurationMs();
     const end=repeatConfig.repeatEndMs??duration;
@@ -937,10 +969,10 @@ export class AudioEngine {
       this.cueBuffers.set(filename,pair);
       return pair;
     }
-    const candidates=[filename];
-    for (const candidate of candidates) {
+    const candidates=[filename,filename];
+    for (const [attempt,candidate] of candidates.entries()) {
       try {
-        const response = await fetch(`/cues/${candidate}`, { cache: "force-cache" });
+        const response = await fetch(`/cues/${candidate}`, { cache: attempt?"reload":"force-cache" });
         if (!response.ok) continue;
 
         const bytes = await response.arrayBuffer();
@@ -949,7 +981,7 @@ export class AudioEngine {
         if (candidate !== filename) this.cueBuffers.set(candidate, buffer);
         return buffer;
       } catch {
-        // Try the next compatible cue filename.
+        // Retry once without a stale cached response.
       }
     }
     return null;

@@ -3,7 +3,7 @@ import {libraryTrack} from "./timingLibrary";
 import {cleanMix,placeholder} from "./Interlude";
 import type {SequenceItem,Track} from "./types";
 
-export const version="v1.5.7";
+export const version="v1.5.8";
 const track=(id:string,title:string,category:string):Track=>libraryTrack({
   id,title,category,file_url:"",source_name:title+".wav",has_timing_map:false,
 });
@@ -40,9 +40,9 @@ const mix:Topic[]=[
  [".sequence-add","Add to Parade Sequence","Choose the playlist you need, then add it to the parade. It appears as one Interlude Music row. You can insert different playlists at different points in the parade."]
 ];
 const manager:Topic[]=[
- [".windows-playlist-box","Playlist","Select a row, then press Play. Selecting a row alone does not start playback. For drum cues and endings, keep the playing track selected. The Interlude Music column stays blank for parade tracks."],
+ [".windows-playlist-box","Playlist","Run Audio check before playback. Select a row and press Play. Keep the playing row selected for cues. For fast marches, turn on Rehearsal before Play to hear the ending at normal volume without advancing to the next row."],
  [".windows-actions-box","Next Song and End Song","Next Song schedules the ending and starts the next parade track. End Song schedules the ending and selects the next row for a manual start. An upcoming interlude waits for Play. Fade reduces the current music level."],
- [".windows-cues-box","Drum Cues","Single Beat, Double Beat and 2x Double Beat use the next available LEFT timing on a mapped march. On Guard of Honour March, stand still for both opening rolls and step off when the band enters at about 4.05 seconds."],
+ [".windows-cues-box","Drum Cues","Single Beat, Double Beat and 2x Double Beat use the next available LEFT timing on a mapped march. The LEFT display follows the map. RIGHT is estimated halfway to the next LEFT. For Guard of Honour March, wait for both rolls and step off at about 4.05 seconds."],
  [".windows-sync","Beat Sync","Check the timing message before cueing. Fast March and Slow March use different spacing. If recording length differs or timing is missing, stop and check the original recording in Editor → Set Timing."],
  [".windows-now-playing","Now Playing","Check the selected title, its action and the next parade item. The counter shows your position in the full parade sequence."],
  [".windows-transport","Play and Stop","Play starts the selected row. Stop ends parade playback. During an interlude, Stop fades out over five seconds and prepares the next parade row."],

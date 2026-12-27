@@ -637,3 +637,15 @@ button.guide-close {background:transparent;font-size:24px;padding:0;width:36px;h
   .guide-card {max-height:45dvh}
   .guide-footer small {display:none}
 }
+
+.ready-tools {display:flex;align-items:center;gap:8px;margin-left:auto;flex-wrap:wrap;letter-spacing:normal;font-size:13px}
+.ready-tools button {padding:6px 12px;border:1px solid var(--line);border-radius:20px}
+.ready-tools button[aria-pressed=true] {background:#f3d89e;color:var(--bg);opacity:1}
+.ready-tools strong,.windows-manager-title [role=alert],.checks li b {color:#ffd6a4}
+.windows-manager-title [role=alert] {width:100%;cursor:pointer}
+.foot:not(:empty) {display:block;font-weight:750;color:var(--text);letter-spacing:2px}
+.checks {width:min(520px,95vw);max-height:87dvh}
+.checks ol {padding:0;list-style:none}
+.checks li {border-bottom:1px solid var(--line);padding:8px 0;overflow-wrap:anywhere}
+.checks li>* {display:block}
+@media(max-width:760px){.ready-tools{width:100%;padding:5px 0}.ready-tools button{font-size:12px;padding:6px 9px}}
