@@ -13,7 +13,7 @@ export function slowGrid(track:Track):SlowGrid|undefined{
   if(profileFor(track)!=="Slow March")return;
   const p=track.timing_map?.[0]?.march;
   if(!p)return slowRecording(track);
-  if(p.counts)return [p.duration,p.counts];
+  if(Array.isArray(p.counts))return [p.duration,p.counts];
   if(p.measured||!Number.isFinite(p.bpm)||p.bpm<40||p.bpm>200||
      !Number.isFinite(p.duration)||p.duration>7200000||!Number.isFinite(p.first)||p.first<0)return;
   const times:number[]=[];
@@ -21,32 +21,38 @@ export function slowGrid(track:Track):SlowGrid|undefined{
   return [p.duration,times];
 }
 
+// Count one is the first LEFT. Keep indices relative to the full recording
+// even after a seek or a repeat. Allow the audio clock 35 ms to schedule.
+export function validSlowGrid([expected,times]:SlowGrid,duration:number){
+  return Number.isFinite(duration)&&duration>0&&Math.abs(expected-duration)<=180&&
+    times.length>=4&&times.every((t,i)=>Number.isFinite(t)&&t>=0&&t<expected&&(!i||t>times[i-1]));
+}
 export function slowTargets(grid:SlowGrid,position:number,duration:number,count:number,loop?:RepeatConfig|null){
-  if(!duration||Math.abs(grid[0]-duration)>180)return null;
-  const end=loop?.repeatEndMs??duration;
-  const left=grid[1].filter((t,i)=>i%2===0&&t<end);
-  const times=left.filter(t=>t>=position+35).slice(0,count);
-  if(times.length===count)return times;
-  if(!loop)return [];
-  const next=left.filter(t=>t>=loop.repeatStartMs).map(t=>end+t-loop.repeatStartMs).filter(t=>t>=position+35);
-  if(times.length&&next.length){
-    const cadence=left.at(-1)!-left.at(-2)!;
-    if(!Number.isFinite(cadence)||Math.abs(next[0]-times[0]-cadence)>250)times.length=0;
+  if(!validSlowGrid(grid,duration))return null;
+  const times=grid[1],end=Math.min(duration,loop?.repeatEndMs??duration);
+  function find(from:number,offset:number){
+    const i=times.findIndex((t,i)=>t>=from&&offset+t>=position+35&&t<end&&
+      (count===1||(i%2===0&&times[i+1]<end)));
+    return i<0?[]:times.slice(i,i+count).map(t=>t+offset);
   }
-  const result=times.concat(next).slice(0,count);
-  return result.length===count?result:[];
+  const result=find(0,0);
+  // Never split a pair over an outro, a roll or an arbitrary loop cut.
+  if(result.length||!loop)return result;
+  return find(loop.repeatStartMs,end-loop.repeatStartMs);
 }
 
-// Begin at a four-count phrase. In the last phrase, prefer a remaining LEFT.
-// Continue the last local tempo if the recording ends during the cue.
 export function slowEnding(grid:SlowGrid,position:number,duration:number){
-  if(!duration||Math.abs(grid[0]-duration)>180)return null;
+  if(!validSlowGrid(grid,duration))return null;
   const times=grid[1];
-  let i=times.findIndex((t,j)=>j%4===0&&t>=position+500);
-  if(i<0)i=times.findIndex((t,j)=>j%2===0&&t>=position+250);
-  if(i<0||times.length<2)return [];
+  const i=times.findIndex((t,j)=>j%4===3&&t>=position+35&&t<duration);
+  if(i<0)return [];
   const result=times.slice(i,i+5);
+  // Only extend an ending that already started on an actual fourth count.
   const delta=times.at(-1)!-times.at(-2)!;
   while(result.length<5)result.push(result.at(-1)!+delta);
   return result;
+}
+
+export function slowPattern(times:number[]){
+  return times.map((t,i)=>({filename:i<2?"Double Beat.wav":"Single Beat.wav",offsetMs:t-times[0]}));
 }

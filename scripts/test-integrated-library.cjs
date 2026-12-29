@@ -31,7 +31,8 @@ for(const [key,e] of Object.entries(catalog)){
   for(let i=0;i<steps.length;i++){
     const p=steps[i]-40;
     assert.deepEqual(targets(p,1),[steps[i]]);
-    assert.deepEqual(targets(p,2),i+1<steps.length?steps.slice(i,i+2):[]);
+    const pair=slow?marks.slice(i*2,i*2+2):steps.slice(i,i+2);
+    assert.deepEqual(targets(p,2),pair.length===2?pair:[]);
     n++;
   }
   if(!slow){

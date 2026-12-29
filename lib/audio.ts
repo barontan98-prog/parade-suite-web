@@ -1425,6 +1425,11 @@ export class AudioEngine {
 
 
   private endingRevision=0;
+  disposePreview(){
+    this.cancelEndingCue();
+    if(this.cueContext)void this.cueContext.close();
+  }
+
   cancelEndingCue() {
     this.endingRevision++;
     for (const source of this.endingSources) {

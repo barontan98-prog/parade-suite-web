@@ -3,7 +3,7 @@ import {libraryTrack} from "./timingLibrary";
 import {cleanMix,placeholder} from "./Interlude";
 import type {SequenceItem,Track} from "./types";
 
-export const version="v1.5.8";
+export const version="v1.5.9";
 const track=(id:string,title:string,category:string):Track=>libraryTrack({
   id,title,category,file_url:"",source_name:title+".wav",has_timing_map:false,
 });
@@ -25,7 +25,7 @@ type Topic=[selector:string,title:string,body:string];
 const editor:Topic[]=[
  [".windows-library-pane","Music Library","Search by title or narrow the list by category, profile and timing status. Select a track, then choose Add to Parade. Double-click a track to preview it."],
  [".windows-import-actions","Import music","Import Music adds recordings to the shared library. The 35 integrated recordings include their cue timing and repeat defaults. Use Import LIB for compatible legacy files. Match the recording and filename before importing."],
- [".windows-library-buttons","Set Timing","Stop playback first. Select a march and open Set Timing. Check the first LEFT against the recording. For manual timing, tap eight steady LEFT steps. Use the 25 ms adjustments and check again near the end."],
+ [".windows-library-buttons","Set Timing","Stop playback first. Select a march and open Set Timing. Check the first LEFT against the recording. For manual timing, tap eight steady LEFT steps. Use the 25 ms adjustments. Try the cues near the start, middle and end. Confirm timing by ear before marking it verified on this device."],
  [".timing-filters","Timing and repeats","Integrated tracks include built-in timing. Saved timing uses your calibration. For a different edit of a recording, verify its duration and step-off. Use Set Timing → Repeat to preview a custom restart independently of cue timing."],
  [".windows-sequence-pane","Parade Sequence","Add tracks in parade order. Drag rows to reorder them. Remove takes out the selected row. Clear empties the sequence. Neither removes recordings from the Music Library."],
  [".windows-action-select","Repeat, End and Interlude","Repeat returns to the track’s repeat point. End lets the recording finish and selects the next row. Interlude plays a track or a named playlist. Use + Interlude Music to insert the playlist selected in Interlude Editor."],
@@ -40,10 +40,10 @@ const mix:Topic[]=[
  [".sequence-add","Add to Parade Sequence","Choose the playlist you need, then add it to the parade. It appears as one Interlude Music row. You can insert different playlists at different points in the parade."]
 ];
 const manager:Topic[]=[
- [".windows-playlist-box","Playlist","Run Audio check before playback. Select a row and press Play. Keep the playing row selected for cues. For fast marches, turn on Rehearsal before Play to hear the ending at normal volume without advancing to the next row."],
+ [".windows-playlist-box","Playlist","Run Audio check before playback. Select a row and press Play. Keep the playing row selected for cues. For marches and inspection tunes, turn on Rehearsal before Play to hear the ending at normal volume without advancing to the next row."],
  [".windows-actions-box","Next Song and End Song","Next Song schedules the ending and starts the next parade track. End Song schedules the ending and selects the next row for a manual start. An upcoming interlude waits for Play. Fade reduces the current music level."],
- [".windows-cues-box","Drum Cues","Single Beat, Double Beat and 2x Double Beat use the next available LEFT timing on a mapped march. The LEFT display follows the map. RIGHT is estimated halfway to the next LEFT. For Guard of Honour March, wait for both rolls and step off at about 4.05 seconds."],
- [".windows-sync","Beat Sync","Check the timing message before cueing. Fast March and Slow March use different spacing. If recording length differs or timing is missing, stop and check the original recording in Editor → Set Timing."],
+ [".windows-cues-box","Drum Cues","Fast marches cue on LEFT. For slow marches and inspection tunes, Single and Double take either foot. 2x Double starts LEFT and continues RIGHT. End Song and Next Song start on RIGHT at count 4, with two doubles then three singles."],
+ [".windows-sync","Beat Sync","Stand by through the introduction. Slow counts run from 1 LEFT to 4 RIGHT. Fast RIGHT is estimated between LEFT markers. If recording length differs or timing is missing, stop and check the original recording in Editor → Set Timing."],
  [".windows-now-playing","Now Playing","Check the selected title, its action and the next parade item. The counter shows your position in the full parade sequence."],
  [".windows-transport","Play and Stop","Play starts the selected row. Stop ends parade playback. During an interlude, Stop fades out over five seconds and prepares the next parade row."],
  [".windows-manager-progress","Progress","The bar follows playback. Seek during rehearsal to check a transition. Avoid moving it while a live cue is queued."],

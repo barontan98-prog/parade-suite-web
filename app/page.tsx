@@ -11,10 +11,10 @@ import {
   updateTrackTiming,
   uploadAudioFile,
 } from "@/lib/data";
-import {slowGrid, slowTargets, slowEnding} from "@/lib/slowTiming";
+import {slowGrid, slowTargets, slowEnding, slowPattern} from "@/lib/slowTiming";
 import { profileFor, loopLabel } from "@/lib/playbackSettings";
 import { libraryEntry, libraryTrack, integrated, timingSource } from "@/lib/timingLibrary";
-import { recording, timingStatus } from "@/lib/marchMap";
+import { recording, timingStatus as timingState } from "@/lib/marchMap";
 import { MarchTiming, marchSteps } from "@/lib/MarchTiming";
 import { TrackIcon } from "@/lib/TrackIcon";
 import { leftSteps } from "@/lib/leftSteps";
@@ -869,6 +869,36 @@ function Workspace({demo}:{demo?:Chapter}) {
     }
   }
 
+  const [verified,mark]=useState<Record<string,string>>({});
+  const reviewKey="parade-reviewed-159:"+accessUser?.id;
+  useEffect(()=>{
+    if(!demo&&accessUser){
+      try{mark(JSON.parse(localStorage.getItem(reviewKey)||"{}")??{})}catch{mark({})}
+    }
+  },[reviewKey,demo]);
+  function signature(t:Track){
+    return JSON.stringify([t.file_url,t.source_name,t.category,t.timing_map,t.repeat_start_ms,t.repeat_end_ms,t.repeat_mode]);
+  }
+  const labels=useMemo(()=>new Map(tracks.map(t=>{
+    const state=timingState(t);
+    const label=verified[t.id]&&verified[t.id]===signature(t)?"Verified":
+      state==="Standard"||/Missing|Review/.test(state)?state:
+      t.timing_map?.[0]?.march&&!t.recoveredLoop?"Custom":
+      integrated(t)?"Integrated":state;
+    return [t.id,label];
+  })),[tracks,verified]);
+  const timingStatus=(t:Track)=>labels.get(t.id)??timingState(t);
+  function confirmTiming(t:Track){
+    const next={...verified};
+    if(timingStatus(t)==="Verified")delete next[t.id];
+    else{
+      if(!window.confirm("Have you checked the foot timing and ending by ear? This records your review for this account on this device."))return;
+      next[t.id]=signature(t);
+    }
+    try{localStorage.setItem(reviewKey,JSON.stringify(next));mark(next)}
+    catch{window.alert("Unable to store the review on this device.")}
+  }
+
   const filteredTracks = useMemo(() => {
     return tracks
       .filter((track) => {
@@ -925,7 +955,7 @@ function Workspace({demo}:{demo?:Chapter}) {
     ? lookup(nextItem.track_id) ?? null
     : null;
 
-  const canRehearse=selectedTrack&&profileFor(selectedTrack)==="Fast March"&&!inter;
+  const canRehearse=!!selectedTrack&&profileFor(selectedTrack)!=="Standard"&&!inter;
   const practice=!!canRehearse&&rehearsal;
   useEffect(()=>{
     if(!canRehearse)setRehearsal(false);
@@ -1366,7 +1396,7 @@ function Workspace({demo}:{demo?:Chapter}) {
   }
 
   async function playSelected() {
-    if(endingQueued||stopping || (inter && audio.current?.isInterludePlaying()))return;
+    if(endingQueued||pendingEndingRef.current||preparing.current||stopping || (inter && audio.current?.isInterludePlaying()))return;
     audio.current?.stopPreview();setPreviewTrackId(null);
 
     try {
@@ -1418,13 +1448,13 @@ function Workspace({demo}:{demo?:Chapter}) {
     if(engine.isMainPlaying() && activeMusic.current?.id!==selectedTrack?.id){
       setSyncStatus("Select the playing track to cue it");return;
     }
-    const quick=!!selectedTrack&&profileFor(selectedTrack)==="Fast March";
-    if(quick&&(pendingEndingRef.current||preparing.current||manualLoading.current!==null||performance.now()<manualUntil.current))return;
-    if(quick){
+    const mapped=!!selectedTrack&&profileFor(selectedTrack)!=="Standard";
+    if(mapped&&(pendingEndingRef.current||preparing.current||manualLoading.current!==null||performance.now()<manualUntil.current))return;
+    if(mapped){
       setNotice("");
       manualLoading.current=endingGeneration.current;
     }
-    if(quick)manualUntil.current=performance.now()+220;
+    if(mapped)manualUntil.current=performance.now()+220;
     const buttonName =
       kind === "single"
         ? "singleCue"
@@ -1436,7 +1466,7 @@ function Workspace({demo}:{demo?:Chapter}) {
     const requestGeneration = endingGeneration.current;
     try{await engine.prepareCueAudio(kind==="single"?"Single Beat.wav":kind==="double"?"Double Beat.wav":"2x Double Beat.wav")}
     catch{setButtonActive(buttonName,false);setNotice("Cue unavailable. Run Audio check and retry.");return}
-    finally{if(quick&&manualLoading.current===requestGeneration)manualLoading.current=null}
+    finally{if(mapped&&manualLoading.current===requestGeneration)manualLoading.current=null}
     if (requestGeneration !== endingGeneration.current) {
       setButtonActive(buttonName, false);
       return;
@@ -1450,6 +1480,10 @@ function Workspace({demo}:{demo?:Chapter}) {
     let targets = [position+5,position+956];
     const fast = playing && selectedTrack && profileFor(selectedTrack)==="Fast March";
     const slow=playing&&selectedTrack?slowGrid(selectedTrack):undefined;
+    if(playing&&selectedTrack&&profileFor(selectedTrack)==="Slow March"&&!slow){
+      setSyncStatus("Missing slow counts • use Set Timing");
+      setButtonActive(buttonName,false);return;
+    }
     if(slow){
       const grid=slowTargets(slow,position,engine.getMainDurationMs(),files.length,engine.manualLoop());
       if(!grid?.length){
@@ -1475,7 +1509,7 @@ function Workspace({demo}:{demo?:Chapter}) {
       }
     }
     const target = targets[0];
-    if(quick&&playing){
+    if(mapped&&playing){
       manualUntil.current=performance.now()+targets[files.length-1]-position+60;
       setCueAt(manualUntil.current);
     }
@@ -1492,13 +1526,13 @@ function Workspace({demo}:{demo?:Chapter}) {
       setButtonActive(buttonName,false);
       return;
     }
-    if(quick&&playing){
+    if(mapped&&playing){
       const until=manualUntil.current;
       setSyncStatus((kind==="single"?"Single Beat":kind==="double"?"Double Beat":"2x Double Beat")+" queued");
       schedule(Math.max(0,until-performance.now()),()=>{
         if(manualUntil.current===until){
           setCueAt(0);
-          setSyncStatus("LEFT sync active");
+          setSyncStatus(slow?"Slow count sync active":"LEFT sync active");
         }
         setButtonActive(buttonName,false);
       });
@@ -1513,7 +1547,7 @@ function Workspace({demo}:{demo?:Chapter}) {
   }
 
   async function requestMusicalEnding(action: "end" | "next") {
-    if(!selectedTrack||profileFor(selectedTrack)!=="Fast March")return queueEnding(action);
+    if(!selectedTrack||profileFor(selectedTrack)==="Standard")return queueEnding(action);
     if(preparing.current||pendingEndingRef.current)return;
     if(manualLoading.current!==null||performance.now()<manualUntil.current){setNotice("Drum cue pending. Press again after the beat.");return}
     setNotice("");
@@ -1563,6 +1597,10 @@ function Workspace({demo}:{demo?:Chapter}) {
       profileFor(selectedTrack)==="Slow March";
 
     const slow=slowGrid(selectedTrack);
+    if(usesSlowMarchEndingSpacing&&!slow){
+      setSyncStatus("Missing slow counts • use Set Timing");
+      setEndingAction(null);return;
+    }
     let beatMap = selectedTrack.timing_map ?? [];
     if (!beatMap.length && !slow) {
       const legacy = await loadWindowsTimingMap(musicFileName(selectedTrack)).catch(()=>null);
@@ -1593,7 +1631,7 @@ function Workspace({demo}:{demo?:Chapter}) {
     if(left) beatMap=endingGrid(beatMap,left,selectedTrack.title);
     const ending=slow?slowEnding(slow,position,duration):undefined;
     if(slow&&!ending?.length){
-      setSyncStatus(ending?"No slow LEFT remaining":"Check recording • Slow March duration mismatch");
+      setSyncStatus(ending?"No fourth count remaining • wait for repeat or use Fade":"Check recording • Slow March duration mismatch");
       setEndingAction(null);return;
     }
     let target = ending?.[0]??nextPhraseBoundaryMs(beatMap, position, 500);
@@ -1606,9 +1644,7 @@ function Workspace({demo}:{demo?:Chapter}) {
       return;
     }
 
-    if (usesSlowMarchEndingSpacing) {
-      const timingRow = beatContextForPosition(beatMap, target);
-      const fullInterval = Math.max(1, timingRow?.full_ms ?? 500);
+    if (ending?.length) {
       const cueStart = Math.max(position, target - 5);
       const delay = Math.max(0, cueStart - position);
       const requestIndex = selectedIndex;
@@ -1625,23 +1661,9 @@ function Workspace({demo}:{demo?:Chapter}) {
           action === "end" ? "STOP" : "START NEXT SONG"
         } after final Single Beat`
       );
-      setSyncStatus(
-        ending?`Slow ending • first LEFT ${(target/1000).toFixed(3)}s • 5 counts`:
-        `Ending sync: Double groups ${fullInterval} ms apart • Single Beats every ${fullInterval} ms`
-      );
-
-      // Build the full ending into one sample-accurate WebAudio buffer.
-      // This preserves the Windows LIB offsets without browser timer drift,
-      // overlapping source scheduling, or cutting off a Double Beat at the next beat.
-      const offsets=ending?ending.map(t=>t-ending[0]):[0,1,2,3,4].map(i=>i*fullInterval);
-      const scheduledEndingCues = [
-        { filename: "Double Beat.wav", offsetMs: 0 },
-        { filename: "Double Beat.wav", offsetMs: offsets[1] },
-        { filename: "Single Beat.wav", offsetMs: offsets[2] },
-        { filename: "Single Beat.wav", offsetMs: offsets[3] },
-        { filename: "Single Beat.wav", offsetMs: offsets[4] },
-      ];
-
+      setSyncStatus(`Ending on RIGHT · count 4 · ${(target/1000).toFixed(3)} s`);
+      const scheduledEndingCues=slowPattern(ending);
+      const due=performance.now()+delay;
       void engine
         .scheduleWindowsTimedCueSequence(scheduledEndingCues, delay, duckLevel)
         .then((scheduledOk) => {
@@ -1651,7 +1673,7 @@ function Workspace({demo}:{demo?:Chapter}) {
           // Use one persistent cue channel so later cues replace earlier cues,
           // matching Windows rather than overlapping separate audio elements.
           for (const cue of scheduledEndingCues) {
-            const cueDelay = delay + cue.offsetMs;
+            const cueDelay = due-performance.now()+cue.offsetMs;
             schedule(cueDelay, () => {
               if (generation !== endingGeneration.current) return;
               void engine.playCueFile(cue.filename, 950, duckLevel);
@@ -1659,9 +1681,7 @@ function Workspace({demo}:{demo?:Chapter}) {
           }
         });
 
-      const singleOffsets = offsets.slice(2);
-
-      schedule(delay + singleOffsets[singleOffsets.length - 1] + 1100, () => {
+      schedule(delay + scheduledEndingCues[4].offsetMs + 1100, () => {
         if (generation !== endingGeneration.current) return;
 
         engine.hardStopMain();
@@ -1669,6 +1689,8 @@ function Workspace({demo}:{demo?:Chapter}) {
         setEndingQueued(false);
         setEndingAction(null);
 
+        setSyncStatus(practice?"Rehearsal complete • press Play to repeat":"Ending complete");
+        if(practice)return;
         if (action === "next" && requestIndex + 1 < sequence.length) {
           setStatus("CURRENT SONG ENDED • starting next track");
           schedule(220, () => void playIndex(requestIndex + 1));
@@ -2026,7 +2048,7 @@ function Workspace({demo}:{demo?:Chapter}) {
 
   return (
     <main className="app-shell windows-parity">
-      {calibrating && <MarchTiming track={calibrating} close={()=>setCalibrating(null)}
+      {calibrating && <MarchTiming track={calibrating} verified={timingStatus(calibrating)==="Verified"} verify={()=>confirmTiming(calibrating)} close={()=>setCalibrating(null)}
         save={async patch=>{
           const updated=libraryTrack(await updateTrackTiming(calibrating.id,patch));
           setTracks(current=>current.map(t=>t.id===updated.id?updated:t));
@@ -2195,9 +2217,9 @@ function Workspace({demo}:{demo?:Chapter}) {
                     <span className="windows-library-copy">
                       <strong>{displayMusicName(track)}</strong>
                       <small>{track.category}{track.category!==profileFor(track)&&profileFor(track)!=="Standard"?" · "+profileFor(track):""}</small>
-                      {track.category!=="Interlude Music"&&<small className="loop-caption">{loopLabel(track)}{timingSource(track)?" · "+timingSource(track):""}</small>}
+                      {track.category!=="Interlude Music"&&<small className="loop-caption">{loopLabel(track)}{timingSource(track)&&timingSource(track)!==timingStatus(track)?" · "+timingSource(track):""}</small>}
                     </span>
-                    <span className="timing-label" data-warn={/Review|Missing/.test(timingStatus(track))}>
+                    <span className="timing-label" data-timing={timingStatus(track)} data-warn={/Review|Missing/.test(timingStatus(track))}>
                       {timingStatus(track)}
                     </span>
                   </button>
@@ -2313,14 +2335,15 @@ function Workspace({demo}:{demo?:Chapter}) {
           <div className="windows-manager-title">Parade Manager
             {!demo&&<div className="ready-tools">
               {endingQueued&&<strong role="status">{endingAction==="next"?"Next Song":"End Song"} queued</strong>}
-              {canRehearse&&<button aria-pressed={practice} disabled={!!audio.current?.isMainPlaying()||endingQueued||running}
-                title="Play cues at normal volume and stay on this row after the ending"
-                onClick={()=>setRehearsal(!practice)}>{practice?"Rehearsal · stay on row":"Rehearsal"}</button>}
+              <span className="mode-label">{practice?"Rehearsal":"Live"}</span>
+              <button aria-pressed={practice} disabled={!canRehearse||!!audio.current?.isMainPlaying()||endingQueued||running}
+                title={canRehearse?"Play at normal volume and stay on this row after the ending":"Select a march or inspection tune to rehearse"}
+                onClick={()=>setRehearsal(!practice)}>{practice?"Switch to Live":"Rehearsal"}</button>
               <button disabled={running||!!audio.current?.isMainPlaying()||endingQueued} onClick={()=>{void audio.current?.unlockCueAudio();setChecking(true)}}>Audio check</button>
               {checking&&audio.current&&<Readiness engine={audio.current} close={()=>setChecking(false)}
                 tracks={sequence.flatMap(row=>{
                   if(row.track_id!==placeholder.id)return [lookup(row.track_id)];
-                  const ids=bound(row).ids;
+                  const ids=mixes.find(m=>m.id===(row.mixId??"default"))?.ids??[];
                   return ids.length?ids.map(id=>library.find(t=>t.id===id)):[undefined];
                 })}/>}
             </div>}
@@ -2347,6 +2370,7 @@ function Workspace({demo}:{demo?:Chapter}) {
                       return (
                         <button
                           key={item.id}
+                          disabled={endingQueued||!!cueAt||(practice&&!!audio.current?.isMainPlaying())}
                           className={selectedIndex === index ? "selected" : ""}
                           onClick={() => setSelectedIndex(index)}
                         >
@@ -2367,19 +2391,19 @@ function Workspace({demo}:{demo?:Chapter}) {
                   <legend>Actions</legend>
                   {!inter && <>
                   <button
-                    className={endingAction === "next" ? "action-active" : ""}
+                    disabled={endingQueued||!!cueAt} className={endingAction === "next" ? "action-active" : ""}
                     onClick={() => requestMusicalEnding("next")}
                   >
                     Next Song
                   </button>
                   <button
-                    className={endingAction === "end" ? "action-active" : ""}
+                    disabled={endingQueued||!!cueAt} className={endingAction === "end" ? "action-active" : ""}
                     onClick={() => requestMusicalEnding("end")}
                   >
                     End Song
                   </button>
                   <button
-                    className={activeButtons.has("fade") ? "action-active" : ""}
+                    disabled={endingQueued||!!cueAt} className={activeButtons.has("fade") ? "action-active" : ""}
                     onClick={() => void fadeSelected()}
                   >
                     {fadeEndsAndAdvances ? "Fade End Song" : "Fade"}
@@ -2391,19 +2415,19 @@ function Workspace({demo}:{demo?:Chapter}) {
                   <legend>Drum Cues</legend>
                   <button
                     className={activeButtons.has("singleCue") ? "action-active" : ""}
-                    disabled={!!canRehearse&&(endingQueued||!!cueAt)} onClick={() => scheduleManualCue("single")}
+                    disabled={endingQueued||!!cueAt} onClick={() => scheduleManualCue("single")}
                   >
                     Single Beat
                   </button>
                   <button
                     className={activeButtons.has("doubleCue") ? "action-active" : ""}
-                    disabled={!!canRehearse&&(endingQueued||!!cueAt)} onClick={() => scheduleManualCue("double")}
+                    disabled={endingQueued||!!cueAt} onClick={() => scheduleManualCue("double")}
                   >
                     Double Beat
                   </button>
                   <button
                     className={activeButtons.has("doubleDoubleCue") ? "action-active" : ""}
-                    disabled={!!canRehearse&&(endingQueued||!!cueAt)} onClick={() => scheduleManualCue("doubleDouble")}
+                    disabled={endingQueued||!!cueAt} onClick={() => scheduleManualCue("doubleDouble")}
                   >
                     2x Double Beat
                   </button>
@@ -2449,7 +2473,7 @@ function Workspace({demo}:{demo?:Chapter}) {
                   value={Math.min(mainPositionMs, Math.max(1, mainDurationMs))}
                   onChange={(e) => {
                     const value = Number(e.target.value);
-                    if(endingQueued||cueAt)return;
+                    if(endingQueued||cueAt||preparing.current||manualLoading.current!==null)return;
                     if(running && !audio.current?.isMainPlaying()) audio.current?.seekInterlude(value);else audio.current?.seekMain(value);
                     setMainPositionMs(value);
                   }}
@@ -2567,7 +2591,7 @@ function Workspace({demo}:{demo?:Chapter}) {
               value={Math.min(mainPositionMs, Math.max(1, mainDurationMs))}
               onChange={(e) => {
                 const value = Number(e.target.value);
-                if(endingQueued||cueAt)return;
+                if(endingQueued||cueAt||preparing.current||manualLoading.current!==null)return;
                     if(running && !audio.current?.isMainPlaying()) audio.current?.seekInterlude(value);else audio.current?.seekMain(value);
                 setMainPositionMs(value);
               }}

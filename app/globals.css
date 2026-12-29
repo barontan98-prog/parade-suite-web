@@ -649,3 +649,16 @@ button.guide-close {background:transparent;font-size:24px;padding:0;width:36px;h
 .checks li {border-bottom:1px solid var(--line);padding:8px 0;overflow-wrap:anywhere}
 .checks li>* {display:block}
 @media(max-width:760px){.ready-tools{width:100%;padding:5px 0}.ready-tools button{font-size:12px;padding:6px 9px}}
+
+.mode-label {font-weight:700;color:#b6e6c5}
+.mode-label:has(+ button[aria-pressed=true]) {color:#f3d89e}
+.windows-playlist button:disabled {opacity:1;cursor:default}
+.timing-label[data-timing="Verified"] {color:#a1e6b6}
+.timing-label[data-timing="Custom"] {color:#d8b9ff}
+.timing-label[data-timing="Integrated"] {color:#9fd8ff}
+.timing-label[data-timing="Missing timing"] {color:#ffb4aa}
+.cue-lab {padding-top:12px;border-top:1px solid var(--line)}
+.cue-lab div,.check-tools {display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:8px 0}
+.cue-lab > button {display:block;margin-top:8px}
+.check-tools button {font-size:13px;padding:6px 10px}
+@media(max-width:420px){.ready-tools{gap:5px}.ready-tools button{padding-inline:6px}}
